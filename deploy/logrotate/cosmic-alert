@@ -8,7 +8,7 @@
 #   sudo logrotate /etc/logrotate.d/cosmic-alert       # manual run
 #
 # Docker container logs are managed separately via json-file driver options
-# (max-size, max-file) configured in docker-compose.prod.yml.
+# (max-size, max-file) configured in docker-compose.yml.
 # ─────────────────────────────────────────────────────────────────────────────
 
 /var/log/cosmic-alert/*.log {

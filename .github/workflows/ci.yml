@@ -10,7 +10,7 @@
 # Jobs
 # ────
 #   1. build          — Install deps, build TypeScript, build frontend
-#   2. docker-build   — Validate docker-compose.prod.yml, build all images
+#   2. docker-build   — Validate docker-compose.yml, build all images
 #   3. integration    — Start core services, verify API health endpoint
 #
 # This pipeline does NOT auto-deploy. It only builds and validates.
@@ -99,21 +99,21 @@ jobs:
         run: |
           printf "GCN_CLIENT_ID=ci_test\nGCN_CLIENT_SECRET=ci_test\n" > backend/.env
 
-      - name: Validate docker-compose.prod.yml syntax
+      - name: Validate docker-compose.yml syntax
         run: |
-          docker compose -f docker-compose.prod.yml config --quiet
-          echo "✓ docker-compose.prod.yml is syntactically valid"
+          docker compose -f docker-compose.yml config --quiet
+          echo "✓ docker-compose.yml is syntactically valid"
 
       - name: Build all Docker images
         run: |
-          DOCKER_BUILDKIT=1 docker compose -f docker-compose.prod.yml build \
+          DOCKER_BUILDKIT=1 docker compose -f docker-compose.yml build \
             --no-cache --progress plain
         env:
           DOCKER_BUILDKIT: "1"
 
       - name: Verify images were created
         run: |
-          docker compose -f docker-compose.prod.yml config --services | while read svc; do
+          docker compose -f docker-compose.yml config --services | while read svc; do
             echo "Service: $svc"
           done
           docker images | grep -v "^REPOSITORY" | head -20
@@ -139,19 +139,19 @@ jobs:
           printf "GCN_CLIENT_ID=ci_test\nGCN_CLIENT_SECRET=ci_test\n" > backend/.env
 
       - name: Build images
-        run: DOCKER_BUILDKIT=1 docker compose -f docker-compose.prod.yml build --no-cache --progress plain
+        run: DOCKER_BUILDKIT=1 docker compose -f docker-compose.yml build --no-cache --progress plain
         env:
           DOCKER_BUILDKIT: "1"
 
       - name: Start database services
         run: |
-          docker compose -f docker-compose.prod.yml up -d postgres
+          docker compose -f docker-compose.yml up -d postgres
           echo "Waiting for postgres to be healthy..."
 
       - name: Wait for postgres health
         run: |
           for i in $(seq 1 30); do
-            STATUS=$(docker compose -f docker-compose.prod.yml ps --format json postgres 2>/dev/null | python3 -c "import sys,json; rows=list(map(json.loads,filter(None,sys.stdin.read().splitlines()))); print(rows[0].get('Health','') if rows else 'unknown')" 2>/dev/null || echo "unknown")
+            STATUS=$(docker compose -f docker-compose.yml ps --format json postgres 2>/dev/null | python3 -c "import sys,json; rows=list(map(json.loads,filter(None,sys.stdin.read().splitlines()))); print(rows[0].get('Health','') if rows else 'unknown')" 2>/dev/null || echo "unknown")
             echo "  postgres status: $STATUS (attempt $i/30)"
             if [[ "$STATUS" == "healthy" ]]; then
               echo "✓ postgres is healthy"
@@ -159,7 +159,7 @@ jobs:
             fi
             if [[ $i -eq 30 ]]; then
               echo "✗ postgres did not become healthy in 150 seconds"
-              docker compose -f docker-compose.prod.yml logs postgres
+              docker compose -f docker-compose.yml logs postgres
               exit 1
             fi
             sleep 5
@@ -167,17 +167,17 @@ jobs:
 
       - name: Run database migrations
         run: |
-          docker compose -f docker-compose.prod.yml run --rm migrate
+          docker compose -f docker-compose.yml run --rm migrate
           echo "✓ Migrations completed"
 
       - name: Start application services
         run: |
-          docker compose -f docker-compose.prod.yml up -d python-backend api-server
+          docker compose -f docker-compose.yml up -d python-backend api-server
 
       - name: Wait for api-server health (up to 3 minutes)
         run: |
           for i in $(seq 1 36); do
-            STATUS=$(docker compose -f docker-compose.prod.yml ps --format json api-server 2>/dev/null | python3 -c "import sys,json; rows=list(map(json.loads,filter(None,sys.stdin.read().splitlines()))); print(rows[0].get('Health','') if rows else 'unknown')" 2>/dev/null || echo "unknown")
+            STATUS=$(docker compose -f docker-compose.yml ps --format json api-server 2>/dev/null | python3 -c "import sys,json; rows=list(map(json.loads,filter(None,sys.stdin.read().splitlines()))); print(rows[0].get('Health','') if rows else 'unknown')" 2>/dev/null || echo "unknown")
             echo "  api-server status: $STATUS (attempt $i/36)"
             if [[ "$STATUS" == "healthy" ]]; then
               echo "✓ api-server is healthy"
@@ -185,8 +185,8 @@ jobs:
             fi
             if [[ $i -eq 36 ]]; then
               echo "✗ api-server did not become healthy in 3 minutes"
-              docker compose -f docker-compose.prod.yml logs api-server
-              docker compose -f docker-compose.prod.yml logs python-backend
+              docker compose -f docker-compose.yml logs api-server
+              docker compose -f docker-compose.yml logs python-backend
               exit 1
             fi
             sleep 5
@@ -194,7 +194,7 @@ jobs:
 
       - name: Verify API health endpoint responds correctly
         run: |
-          RESPONSE=$(docker compose -f docker-compose.prod.yml exec -T api-server \
+          RESPONSE=$(docker compose -f docker-compose.yml exec -T api-server \
             node --input-type=module \
             -e "fetch('http://localhost:8000/api/healthz').then(r=>r.json()).then(d=>process.stdout.write(JSON.stringify(d))).catch(e=>{console.error(e.message);process.exit(1)})")
           echo "Health response: $RESPONSE"
@@ -202,16 +202,16 @@ jobs:
 
       - name: Print all container statuses
         if: always()
-        run: docker compose -f docker-compose.prod.yml ps
+        run: docker compose -f docker-compose.yml ps
 
       - name: Print container logs on failure
         if: failure()
         run: |
-          echo "=== postgres ===" && docker compose -f docker-compose.prod.yml logs --tail=50 postgres  || true
-          echo "=== migrate  ===" && docker compose -f docker-compose.prod.yml logs --tail=50 migrate   || true
-          echo "=== python   ===" && docker compose -f docker-compose.prod.yml logs --tail=50 python-backend || true
-          echo "=== api-server ===" && docker compose -f docker-compose.prod.yml logs --tail=50 api-server || true
+          echo "=== postgres ===" && docker compose -f docker-compose.yml logs --tail=50 postgres  || true
+          echo "=== migrate  ===" && docker compose -f docker-compose.yml logs --tail=50 migrate   || true
+          echo "=== python   ===" && docker compose -f docker-compose.yml logs --tail=50 python-backend || true
+          echo "=== api-server ===" && docker compose -f docker-compose.yml logs --tail=50 api-server || true
 
       - name: Cleanup
         if: always()
-        run: docker compose -f docker-compose.prod.yml down -v --remove-orphans
+        run: docker compose -f docker-compose.yml down -v --remove-orphans
