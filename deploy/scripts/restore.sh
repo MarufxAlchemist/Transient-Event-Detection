@@ -19,7 +19,7 @@ set -euo pipefail
 BACKUP_FILE="${1:?Usage: restore.sh <backup_filename.sql.gz>}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
-COMPOSE_FILE="$PROJECT_ROOT/docker-compose.prod.yml"
+COMPOSE_FILE="$PROJECT_ROOT/docker-compose.yml"
 LOG_PREFIX="[$(date '+%Y-%m-%d %H:%M:%S')] [restore]"
 
 # Load .env for DB variables
