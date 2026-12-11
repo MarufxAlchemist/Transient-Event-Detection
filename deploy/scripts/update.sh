@@ -13,7 +13,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
-COMPOSE_FILE="$PROJECT_ROOT/docker-compose.prod.yml"
+COMPOSE_FILE="$PROJECT_ROOT/docker-compose.yml"
 LOG_PREFIX="[$(date '+%Y-%m-%d %H:%M:%S')] [update]"
 NO_PULL="${1:-}"
 
@@ -74,7 +74,7 @@ for i in $(seq 1 24); do
   fi
   if [[ $i -eq 24 ]]; then
     echo "$LOG_PREFIX ✗ api-server did not become healthy in 2 minutes."
-    echo "$LOG_PREFIX   Check: docker compose -f docker-compose.prod.yml logs api-server"
+    echo "$LOG_PREFIX   Check: docker compose -f docker-compose.yml logs api-server"
     exit 1
   fi
   sleep 5

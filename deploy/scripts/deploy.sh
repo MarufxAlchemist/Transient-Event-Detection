@@ -17,7 +17,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
-COMPOSE_FILE="$PROJECT_ROOT/docker-compose.prod.yml"
+COMPOSE_FILE="$PROJECT_ROOT/docker-compose.yml"
 LOG_PREFIX="[$(date '+%Y-%m-%d %H:%M:%S')] [deploy]"
 
 cd "$PROJECT_ROOT"
@@ -90,7 +90,7 @@ for i in $(seq 1 36); do
     break
   fi
   if [[ $i -eq 36 ]]; then
-    echo "$LOG_PREFIX ✗ Timed out. Check logs: docker compose -f docker-compose.prod.yml logs"
+    echo "$LOG_PREFIX ✗ Timed out. Check logs: docker compose -f docker-compose.yml logs"
     exit 1
   fi
   sleep 5
@@ -108,4 +108,4 @@ echo "$LOG_PREFIX API health:     http://$(curl -s ifconfig.me 2>/dev/null || ec
 echo ""
 echo "$LOG_PREFIX Next steps:"
 echo "$LOG_PREFIX   • Configure a domain name and set up HTTPS (see DEPLOY.md)"
-echo "$LOG_PREFIX   • Check logs: docker compose -f docker-compose.prod.yml logs -f"
+echo "$LOG_PREFIX   • Check logs: docker compose -f docker-compose.yml logs -f"
