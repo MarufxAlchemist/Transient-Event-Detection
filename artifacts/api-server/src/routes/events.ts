@@ -1,7 +1,8 @@
 import { Router } from "express";
 import { createHash } from "node:crypto";
-import { db, eventsTable, eventLocalizations, aiCorrelationAnalysis, eventRevisions } from "@workspace/db";
-import { desc, eq, and, inArray, sql } from "drizzle-orm";
+import { db, eventsTable, eventLocalizations, aiCorrelationAnalysis, eventRevisions, eventCirculars } from "@workspace/db";
+import { desc, eq, and, inArray, sql, asc } from "drizzle-orm";
+import { buildCoverageTable } from "../services/satellite-coverage.js";
 import { ListEventsQueryParams, GetEventParams } from "@workspace/api-zod";
 import { CorrelationAgent, type CorrelationAnalysisResult } from "../services/ai/correlation-agent.js";
 import { createDefaultProvider } from "../services/ai/provider.js";
@@ -377,6 +378,70 @@ router.get("/events/:id/revisions", async (req, res) => {
       receivedAt: r.receivedAt.toISOString(),
     }))
   );
+});
+
+// ─── GET /events/:id/satellite-coverage ──────────────────────────────────────
+//
+// Multi-satellite detection coverage for one event.
+//
+// Primary source: GCN Circulars attached to this event, parsed for satellite
+// mentions. Secondary (optional): HEASARC public VO Cone Search for Fermi GBM
+// and Swift BAT catalog confirmations — no API key required, 3-second timeout,
+// non-fatal on failure.
+//
+// Registered BEFORE /:id so Express does not consume "satellite-coverage" as an id.
+
+router.get("/events/:id/satellite-coverage", async (req, res) => {
+  const parsed = GetEventParams.safeParse(req.params);
+  if (!parsed.success) {
+    res.status(400).json({ error: "Invalid params" });
+    return;
+  }
+
+  const id = parseInt(parsed.data.id, 10);
+  if (isNaN(id)) {
+    res.status(400).json({ error: "ID must be numeric" });
+    return;
+  }
+
+  const [event] = await db
+    .select({ id: eventsTable.id, eventId: eventsTable.eventId, ra: eventsTable.ra, dec: eventsTable.dec })
+    .from(eventsTable)
+    .where(eq(eventsTable.id, BigInt(id)))
+    .limit(1);
+
+  if (!event) {
+    res.status(404).json({ error: "Event not found" });
+    return;
+  }
+
+  // Fetch latest circulars for this event (subject + body only — we do not
+  // need the full record, and body can be large).
+  const circularRows = await db
+    .select({
+      circularId: eventCirculars.circularId,
+      subject: eventCirculars.subject,
+      body: eventCirculars.body,
+      gcnUrl: eventCirculars.gcnUrl,
+    })
+    .from(eventCirculars)
+    .where(and(eq(eventCirculars.eventPk, event.id), eq(eventCirculars.isLatest, true)))
+    .orderBy(asc(eventCirculars.createdOn));
+
+  const circulars = circularRows.map((r) => ({
+    circularId: Number(r.circularId),
+    subject: r.subject,
+    body: r.body,
+    gcnUrl: r.gcnUrl,
+  }));
+
+  try {
+    const coverage = await buildCoverageTable(event, circulars);
+    res.json(coverage);
+  } catch (err) {
+    logger.error({ err, eventId: id }, "[satellite-coverage] build failed");
+    res.status(500).json({ error: "Could not build satellite coverage table" });
+  }
 });
 
 // ─── GET /events/:id ─────────────────────────────────────────────────────────
