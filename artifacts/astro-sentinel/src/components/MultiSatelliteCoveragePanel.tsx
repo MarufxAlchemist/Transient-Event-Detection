@@ -319,10 +319,8 @@ function SummaryBar({ summary, circularsScanned, heasarcQueried }: {
 
 export function MultiSatelliteCoveragePanel({
   eventId,
-  eventType,
 }: {
   eventId: string;
-  eventType: string;
 }) {
   const [data, setData] = useState<SatelliteCoverageResult | null>(null);
   const [loading, setLoading] = useState(true);

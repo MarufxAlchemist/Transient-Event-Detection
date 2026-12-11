@@ -570,14 +570,24 @@ function CircularEntry({ summary }: { summary: CircularSummary }) {
 
 // ─── Panel ───────────────────────────────────────────────────────────────────
 
-export function CircularsPanel({ eventId }: { eventId: string }) {
+export function CircularsPanel({
+  eventId,
+  /** On its own dedicated page the list is shown directly, with no toggle. */
+  alwaysOpen = false,
+}: {
+  eventId: string;
+  alwaysOpen?: boolean;
+}) {
   const [rows, setRows] = useState<CircularSummary[] | null>(null);
   const [failed, setFailed] = useState(false);
+  /** The single toggle: collapsed until the user clicks to reveal every circular. */
+  const [showAll, setShowAll] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
     setRows(null);
     setFailed(false);
+    setShowAll(false);
     fetch(`/api/events/${eventId}/circulars`)
       .then((r) => {
         if (!r.ok) throw new Error(String(r.status));
@@ -641,11 +651,39 @@ export function CircularsPanel({ eventId }: { eventId: string }) {
             may have circulars that are not yet linked here.
           </p>
         ) : (
-          <ol className="space-y-2">
-            {rows.map((c) => (
-              <CircularEntry key={c.id} summary={c} />
-            ))}
-          </ol>
+          <div className="space-y-2">
+            {/* On the event page this is a single toggle; on the dedicated
+                circulars page (alwaysOpen) the list is shown directly. */}
+            {!alwaysOpen && (
+              <button
+                onClick={() => setShowAll((v) => !v)}
+                aria-expanded={showAll}
+                className="w-full flex items-center gap-2 rounded-md border border-border/60 bg-muted/20 px-3 py-2.5 text-left hover:bg-accent/20 transition-colors"
+              >
+                {showAll ? (
+                  <ChevronDown className="w-4 h-4 shrink-0 text-primary" />
+                ) : (
+                  <ChevronRight className="w-4 h-4 shrink-0 text-primary" />
+                )}
+                <FileText className="w-4 h-4 shrink-0 text-primary" />
+                <span className="text-sm font-semibold text-foreground">GCN Circulars</span>
+                <span className="text-[10px] font-mono text-muted-foreground">
+                  {rows.length} circular{rows.length === 1 ? "" : "s"}
+                </span>
+                <span className="ml-auto text-[10px] font-medium text-primary">
+                  {showAll ? "Hide" : "Show all"}
+                </span>
+              </button>
+            )}
+
+            {(alwaysOpen || showAll) && (
+              <ol className="space-y-2">
+                {rows.map((c) => (
+                  <CircularEntry key={c.id} summary={c} />
+                ))}
+              </ol>
+            )}
+          </div>
         )}
       </CardContent>
     </Card>

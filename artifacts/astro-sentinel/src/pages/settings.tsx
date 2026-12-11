@@ -1,9 +1,9 @@
 import React from "react";
 import { useSearchParams } from "wouter";
-import { Activity, Bell, Database, Monitor, Moon, Settings as SettingsIcon, Sparkles, Sun } from "lucide-react";
+import { Activity, Bell, Check, Database, Monitor, Moon, Settings as SettingsIcon, Sparkles, Sun } from "lucide-react";
 import { NotificationPreferences } from "@/components/notifications/NotificationPreferences";
 import { ArchiveTab, ExtractionTab, PipelineTab } from "@/components/settings/DiagnosticsTabs";
-import { useTheme } from "@/lib/ThemeContext";
+import { useTheme, PALETTES } from "@/lib/ThemeContext";
 import { useScienceMode } from "@/lib/ScienceModeContext";
 
 /**
@@ -83,7 +83,7 @@ function ToggleRow({
 // ─── Display ─────────────────────────────────────────────────────────────────
 
 function DisplayTab() {
-  const { isDark, toggleTheme } = useTheme();
+  const { isDark, toggleTheme, palette, setPalette } = useTheme();
   const { scienceMode, toggleScienceMode } = useScienceMode();
 
   return (
@@ -126,6 +126,47 @@ function DisplayTab() {
           onLabel="On"
           offLabel="Off"
         />
+      </div>
+
+      {/* Colour theme — a separate axis from light/dark. Each palette shifts the
+          accent and surface hue and works in both modes. */}
+      <div className="mt-4 rounded-lg border border-border bg-card p-4">
+        <div className="text-sm font-medium text-foreground">Colour theme</div>
+        <p className="mt-1 text-xs text-muted-foreground leading-relaxed">
+          A sober accent-and-surface palette, applied on top of light or dark. Takes effect
+          immediately and is saved in this browser.
+        </p>
+
+        <div className="mt-3 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
+          {PALETTES.map((p) => {
+            const selected = palette === p.id;
+            return (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => setPalette(p.id)}
+                aria-pressed={selected}
+                className={`flex items-center gap-2.5 rounded-lg border px-3 py-2.5 text-left transition-colors ${
+                  selected
+                    ? "border-primary/60 bg-primary/10"
+                    : "border-border bg-muted/20 hover:border-primary/40 hover:bg-accent/20"
+                }`}
+              >
+                <span
+                  className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full ring-1 ring-black/15"
+                  style={{ backgroundColor: p.swatch }}
+                >
+                  {selected && <Check className="h-3.5 w-3.5 text-white drop-shadow" />}
+                </span>
+                <span
+                  className={`text-xs font-medium ${selected ? "text-primary" : "text-foreground"}`}
+                >
+                  {p.label}
+                </span>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       <p className="mt-3 text-[10px] text-muted-foreground">

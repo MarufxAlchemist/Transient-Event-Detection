@@ -14,6 +14,9 @@ import NotFound from "@/pages/not-found";
 import Dashboard from "@/pages/dashboard";
 import EventsPage from "@/pages/events";
 import EventDetailPage from "@/pages/event-detail";
+import EventCircularsPage from "@/pages/event-circulars";
+import EventTimelinePage from "@/pages/event-timeline";
+import EventCoveragePage from "@/pages/event-coverage";
 import LoginPage from "@/pages/login";
 import TeamPage from "@/pages/team";
 import ResearchWorkspacePage from "@/pages/research-workspace";
@@ -60,6 +63,23 @@ function Router() {
           <Route path="/events/:id/workspace">
             <ProtectedRoute>
               <ResearchWorkspacePage />
+            </ProtectedRoute>
+          </Route>
+          {/* Registered before /events/:id so these sub-pages are not swallowed
+              by the :id match. Reached from the buttons on the event detail. */}
+          <Route path="/events/:id/circulars">
+            <ProtectedRoute>
+              <EventCircularsPage />
+            </ProtectedRoute>
+          </Route>
+          <Route path="/events/:id/timeline">
+            <ProtectedRoute>
+              <EventTimelinePage />
+            </ProtectedRoute>
+          </Route>
+          <Route path="/events/:id/coverage">
+            <ProtectedRoute>
+              <EventCoveragePage />
             </ProtectedRoute>
           </Route>
           <Route path="/events/:id">

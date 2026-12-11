@@ -3,16 +3,13 @@ import { useParams, Link } from "wouter";
 import { useGetEvent, getGetEventQueryKey } from "@workspace/api-client-react";
 import { EventBadge } from "@/components/EventBadge";
 import { formatMicrosecondDate, formatLatency, formatDerived, formatMeasured, formatExp, formatFarInterval } from "@/lib/formatters";
-import { ArrowLeft, Target, Map, Activity, Clock, Zap, Database, FlaskConical, Bookmark, BookmarkCheck, Maximize2, Minimize2 } from "lucide-react";
+import { ArrowLeft, Target, Map, Activity, Clock, Zap, Database, FlaskConical, Bookmark, BookmarkCheck, Maximize2, Minimize2, FileText, ChevronRight, Satellite } from "lucide-react";
 import { CorrelationAnalysisPanel } from "@/components/CorrelationAnalysisPanel";
 import { ValidationPanel } from "@/components/ValidationPanel";
 import { DerivedSciencePanel } from "@/components/DerivedSciencePanel";
 import { RevisionTimeline } from "@/components/RevisionTimeline";
-import { CircularsPanel } from "@/components/CircularsPanel";
 import { SpectralFitPanel } from "@/components/SpectralFitPanel";
-import { EvidenceTimeline } from "@/components/EvidenceTimeline";
 import { ResearchInterestPanel } from "@/components/ResearchInterestPanel";
-import { MultiSatelliteCoveragePanel } from "@/components/MultiSatelliteCoveragePanel";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { SkyMap } from "@/components/SkyMap";
@@ -428,13 +425,22 @@ export default function EventDetailPage() {
             </CardContent>
           </Card>
 
-          {/* The circulars themselves, with the original text always reachable
-              and anything an AI read out of it clearly marked as such. These
-              lead: the reports are what a reader comes to an event for, and
-              they are the densest thing on the page. Both panels sit in the
-              wide column because circular subjects and AI extractions are
-              long-form content that a narrow sidebar would make unreadable. */}
-          <CircularsPanel eventId={String(event.id)} />
+          {/* The circulars are long-form content, so rather than expand inline
+              here they open on their own full-width page via this single button —
+              the reports are what a reader comes to an event for. */}
+          <Link
+            href={`/events/${event.id}/circulars`}
+            className="flex items-center gap-3 rounded-xl border border-border/50 bg-card p-4 hover:border-primary/50 hover:bg-accent/20 transition-colors"
+          >
+            <FileText className="w-5 h-5 text-primary shrink-0" />
+            <div className="min-w-0 flex-1">
+              <div className="text-sm font-semibold text-foreground">GCN Circulars</div>
+              <div className="text-xs text-muted-foreground">
+                Human-authored scientific reports — open the full list on its own page
+              </div>
+            </div>
+            <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0" />
+          </Link>
 
           {/* An independent re-fit of the raw Fermi GBM data, beside what the
               notice reported. GRB-only: there is nothing to fit otherwise. It
@@ -451,19 +457,39 @@ export default function EventDetailPage() {
           )}
 
           {/* Multi-instrument coverage: which satellites detected this event,
-              grouped by waveband, sourced from GCN Circulars in the database
-              plus HEASARC public catalog queries. Shown for all event types. */}
-          <MultiSatelliteCoveragePanel
-            eventId={String(event.id)}
-            eventType={event.eventType}
-          />
+              grouped by waveband, sourced from GCN Circulars plus HEASARC public
+              catalogs. Opens on its own page via this single button. */}
+          <Link
+            href={`/events/${event.id}/coverage`}
+            className="flex items-center gap-3 rounded-xl border border-border/50 bg-card p-4 hover:border-primary/50 hover:bg-accent/20 transition-colors"
+          >
+            <Satellite className="w-5 h-5 text-primary shrink-0" />
+            <div className="min-w-0 flex-1">
+              <div className="text-sm font-semibold text-foreground">Multi-Instrument Coverage</div>
+              <div className="text-xs text-muted-foreground">
+                Which satellites detected this event, by waveband — open the full table on its own
+                page
+              </div>
+            </div>
+            <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0" />
+          </Link>
 
-          {/* The evolving scientific history of this event: every machine
-              notice and every human-authored circular on one axis. It follows
-              the circulars because it is the index over them — including the
-              machine notices they never mention — rather than a replacement
-              for reading them. */}
-          <EvidenceTimeline eventId={String(event.id)} />
+          {/* The evolving scientific history of this event — every machine
+              notice and every human-authored circular on one axis. Opens on its
+              own page via this single button rather than expanding inline. */}
+          <Link
+            href={`/events/${event.id}/timeline`}
+            className="flex items-center gap-3 rounded-xl border border-border/50 bg-card p-4 hover:border-primary/50 hover:bg-accent/20 transition-colors"
+          >
+            <Clock className="w-5 h-5 text-primary shrink-0" />
+            <div className="min-w-0 flex-1">
+              <div className="text-sm font-semibold text-foreground">Evidence Timeline</div>
+              <div className="text-xs text-muted-foreground">
+                Every notice and circular on one axis — open the full timeline on its own page
+              </div>
+            </div>
+            <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0" />
+          </Link>
         </div>
 
         <div className="space-y-6">
