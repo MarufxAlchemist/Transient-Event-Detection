@@ -12,6 +12,7 @@ import { CircularsPanel } from "@/components/CircularsPanel";
 import { SpectralFitPanel } from "@/components/SpectralFitPanel";
 import { EvidenceTimeline } from "@/components/EvidenceTimeline";
 import { ResearchInterestPanel } from "@/components/ResearchInterestPanel";
+import { MultiSatelliteCoveragePanel } from "@/components/MultiSatelliteCoveragePanel";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { SkyMap } from "@/components/SkyMap";
@@ -448,6 +449,14 @@ export default function EventDetailPage() {
               t90={event.t90}
             />
           )}
+
+          {/* Multi-instrument coverage: which satellites detected this event,
+              grouped by waveband, sourced from GCN Circulars in the database
+              plus HEASARC public catalog queries. Shown for all event types. */}
+          <MultiSatelliteCoveragePanel
+            eventId={String(event.id)}
+            eventType={event.eventType}
+          />
 
           {/* The evolving scientific history of this event: every machine
               notice and every human-authored circular on one axis. It follows
