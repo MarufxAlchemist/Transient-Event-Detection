@@ -18,7 +18,7 @@ none of it has to be re-derived.
 |---|---|
 | Schema | `lib/db/migrations/0025_grb_spectral_fits.sql`, `0026_grb_fit_job_window.sql`, `0027_grb_validation_state.sql`; `lib/db/src/schema/grbFits.ts` |
 | Validation engine | `backend/grb_fit_worker/validation.py`; `backend/tests/test_grb_validation.py` (23 tests) |
-| Worker | `backend/grb_fit_worker/` (`__main__`, `db`, `pipeline_runner`); `Dockerfile.grb-fit-worker` |
+| Worker | `backend/grb_fit_worker/` (`__main__`, `db`, `pipeline_runner`); `docker/Dockerfile.grb-fit-worker` |
 | Ingestion trigger | `artifacts/api-server/src/lib/grbFitGate.ts` (+ 9 tests), `grbFitEnqueue.ts`; hook in `kafkaConsumer.ts` |
 | API | `artifacts/api-server/src/routes/grbFits.ts` |
 | Frontend | `artifacts/astro-sentinel/src/components/SpectralFitPanel.tsx` on the event detail page |
@@ -44,7 +44,7 @@ during this integration — see §5. The image now clones
 [`MarufxAlchemist/fermi-gbm-analysis-mirror`](https://github.com/MarufxAlchemist/fermi-gbm-analysis-mirror),
 which holds the author's history up to the pinned SHA exactly as authored (MIT
 license unchanged, no commits added). The reasoning is in the comment block at
-the top of `Dockerfile.grb-fit-worker`.
+the top of `docker/Dockerfile.grb-fit-worker`.
 
 ---
 
@@ -245,7 +245,7 @@ will return. The mirror solves reproducibility; it does not answer those.
 ## 6. Operating notes
 
 - **The worker image clones the pipeline from the mirror**
-  (`GRB_PIPELINE_REPO` in `Dockerfile.grb-fit-worker`). Never unpin
+  (`GRB_PIPELINE_REPO` in `docker/Dockerfile.grb-fit-worker`). Never unpin
   `GRB_PIPELINE_SHA`; if upstream returns, change only the repo URL.
 - **Compose needs `POSTGRES_PASSWORD_URLENC`** (the URL-encoded password; see
   `.env.example`) in the environment for every `docker compose` command.
@@ -265,7 +265,7 @@ will return. The mirror solves reproducibility; it does not answer those.
 ### 7.1 Why
 
 Picking up a new `fermi-gbm-analysis` commit meant rebuilding
-`Dockerfile.grb-fit-worker` — a ~13-minute image build touching heapy, bayspec
+`docker/Dockerfile.grb-fit-worker` — a ~13-minute image build touching heapy, bayspec
 and MultiNest layers nothing about the pipeline change touched. This lets the
 worker pull a new commit into its own data volume and switch to it between fit
 jobs, with rollback, while keeping the same correctness guarantees a pinned
@@ -333,7 +333,7 @@ release is actually re-imported.
   empty body. Roll back to a specific known release: `{"sha": "<full 40-char
   sha>"}` — the API rejects a SHA this worker has not already held.
 - `needs_image_rebuild` means exactly that: rebuild
-  `Dockerfile.grb-fit-worker` with the new pin set before retrying the sync.
+  `docker/Dockerfile.grb-fit-worker` with the new pin set before retrying the sync.
 - The git token (`GRB_PIPELINE_GIT_TOKEN`) is read fresh from the environment
   for the one authenticated clone, never logged, never persisted to the
   release store, and stripped from the subprocess environment of both the

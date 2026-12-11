@@ -28,10 +28,10 @@
 | Service          | Image / Dockerfile       | Port | Purpose                                |
 |------------------|--------------------------|------|----------------------------------------|
 | `postgres`       | postgis/postgis:16-3.4-alpine | 5432 | Persistent PostGIS database       |
-| `migrate`        | `Dockerfile.migrate`     | —    | Runs Drizzle migrations once then exits|
-| `python-backend` | `Dockerfile.python`      | 8001 | GCN Kafka consumer + FastAPI WebSocket |
-| `api-server`     | `Dockerfile.api`         | 8000 | Express REST API + WebSocket bridge    |
-| `frontend`       | `Dockerfile.frontend`    | 5173 | Vite SPA + `/api` nginx proxy          |
+| `migrate`        | `docker/Dockerfile.migrate`  | —    | Runs Drizzle migrations once then exits|
+| `python-backend` | `docker/Dockerfile.python`   | 8001 | GCN Kafka consumer + FastAPI WebSocket |
+| `api-server`     | `docker/Dockerfile.api`      | 8000 | Express REST API + WebSocket bridge    |
+| `frontend`       | `docker/Dockerfile.frontend` | 5173 | Vite SPA + `/api` nginx proxy          |
 
 ---
 
@@ -249,17 +249,19 @@ All variables come from the root `.env` file. Secrets are **never** baked into i
 ```
 .
 ├── docker-compose.yml         ← THE single entry point
-├── Dockerfile.api             ← Node 22 multi-stage (pnpm + esbuild)
-├── Dockerfile.frontend        ← Node 22 (Vite build) → nginx:alpine
-├── Dockerfile.python          ← Python 3.12-slim (FastAPI + Kafka)
-├── Dockerfile.migrate         ← Node 22 (Drizzle migrations, one-shot)
-├── .dockerignore              ← Root build context exclusions (all services)
+├── docker/                    ← All Dockerfiles (build context is still the repo root)
+│   ├── Dockerfile.api         ← Node 22 multi-stage (pnpm + esbuild)
+│   ├── Dockerfile.frontend    ← Node 22 (Vite build) → nginx:alpine
+│   ├── Dockerfile.python      ← Python 3.12-slim (FastAPI + Kafka)
+│   ├── Dockerfile.migrate     ← Node 22 (Drizzle migrations, one-shot)
+│   └── Dockerfile.grb-fit-worker ← Python GRB spectral-fit worker
+├── .dockerignore              ← Root build context exclusions (must stay at context root)
 ├── .env                       ← Secrets (gitignored)
 ├── .env.example               ← Safe template (committed)
 ├── artifacts/
 │   ├── api-server/            ← Express API source (no Dockerfile here)
 │   └── astro-sentinel/        ← React/Vite source (no Dockerfile here)
-│       └── nginx.conf         ← nginx config used by Dockerfile.frontend
+│       └── nginx.conf         ← nginx config used by docker/Dockerfile.frontend
 └── backend/                   ← Python source (no Dockerfile here)
     └── app/
 ```

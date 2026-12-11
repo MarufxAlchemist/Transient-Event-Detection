@@ -30,14 +30,14 @@
 
 ### Infrastructure
 - Docker Compose (single entry point: `docker compose up --build`)
-- 4 root-level Dockerfiles: `Dockerfile.api`, `Dockerfile.frontend`, `Dockerfile.python`, `Dockerfile.migrate`
+- Dockerfiles live in `docker/`: `docker/Dockerfile.api`, `docker/Dockerfile.frontend`, `docker/Dockerfile.python`, `docker/Dockerfile.migrate`, `docker/Dockerfile.grb-fit-worker` (build context stays the repo root)
 
 ## Repository Structure
 
 ```
 .
 ├── docker-compose.yml          ← single Docker entry point
-├── Dockerfile.api / .frontend / .python / .migrate
+├── docker/                     ← Dockerfile.api / .frontend / .python / .migrate / .grb-fit-worker
 ├── .dockerignore / .env / .env.example
 ├── artifacts/
 │   ├── api-server/             ← Express REST + WebSocket source

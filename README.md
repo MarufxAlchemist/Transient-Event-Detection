@@ -169,11 +169,13 @@ uvicorn app.main:app --host 0.0.0.0 --port 8001 --reload
 ```
 .
 ├── docker-compose.yml         ← THE single entry point (docker compose up --build)
-├── Dockerfile.api             ← Node 22 / Express API server
-├── Dockerfile.frontend        ← Vite build → nginx SPA
-├── Dockerfile.python          ← Python 3.12 / FastAPI / Kafka
-├── Dockerfile.migrate         ← Node 22 / Drizzle migrations (one-shot)
-├── .dockerignore              ← Build context exclusions
+├── docker/                    ← All Dockerfiles (build context stays the repo root)
+│   ├── Dockerfile.api         ← Node 22 / Express API server
+│   ├── Dockerfile.frontend    ← Vite build → nginx SPA
+│   ├── Dockerfile.python      ← Python 3.12 / FastAPI / Kafka
+│   ├── Dockerfile.migrate     ← Node 22 / Drizzle migrations (one-shot)
+│   └── Dockerfile.grb-fit-worker ← Python GRB spectral-fit worker
+├── .dockerignore              ← Build context exclusions (must stay at context root)
 ├── .env                       ← Secrets (gitignored)
 ├── .env.example               ← Safe template (committed)
 ├── artifacts/
