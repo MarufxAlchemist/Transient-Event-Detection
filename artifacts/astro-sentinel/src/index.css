@@ -208,7 +208,10 @@
    --muted / --accent / etc. at use time, so overriding those updates them too. */
 
 /* ── Slate — cool blue-grey, steel accent ──────────────────────────────── */
-[data-theme="slate"] {
+/* Scoped :root:not(.dark) so these light-mode overrides — the foreground vars
+   especially — never leak into dark mode, where they would tie .dark on
+   specificity, win on source order, and paint dark text on a dark background. */
+:root:not(.dark)[data-theme="slate"] {
   --primary: 212 56% 46%; --ring: 212 56% 46%; --sidebar-primary: 212 56% 46%; --sidebar-ring: 212 56% 46%;
   --background: 211 34% 91%; --card: 211 28% 87%; --popover: 211 28% 87%; --sidebar: 211 30% 89%; --navbar-bg: 211 28% 85%;
   --border: 211 22% 75%; --card-border: 211 22% 73%; --sidebar-border: 211 22% 73%; --popover-border: 211 22% 73%; --input: 211 22% 77%;
@@ -224,7 +227,7 @@
 }
 
 /* ── Teal — deep petrol, muted teal accent ─────────────────────────────── */
-[data-theme="teal"] {
+:root:not(.dark)[data-theme="teal"] {
   --primary: 184 50% 38%; --ring: 184 50% 38%; --sidebar-primary: 184 50% 38%; --sidebar-ring: 184 50% 38%;
   --background: 186 32% 91%; --card: 186 26% 87%; --popover: 186 26% 87%; --sidebar: 186 28% 89%; --navbar-bg: 186 26% 85%;
   --border: 186 22% 75%; --card-border: 186 22% 73%; --sidebar-border: 186 22% 73%; --popover-border: 186 22% 73%; --input: 186 22% 77%;
@@ -240,7 +243,7 @@
 }
 
 /* ── Sage — muted green-grey, soft green accent ────────────────────────── */
-[data-theme="sage"] {
+:root:not(.dark)[data-theme="sage"] {
   --primary: 148 34% 40%; --ring: 148 34% 40%; --sidebar-primary: 148 34% 40%; --sidebar-ring: 148 34% 40%;
   --background: 144 28% 91%; --card: 144 22% 87%; --popover: 144 22% 87%; --sidebar: 144 24% 89%; --navbar-bg: 144 22% 85%;
   --border: 144 18% 75%; --card-border: 144 18% 73%; --sidebar-border: 144 18% 73%; --popover-border: 144 18% 73%; --input: 144 18% 77%;
@@ -256,7 +259,7 @@
 }
 
 /* ── Ochre — warm taupe, muted amber accent ────────────────────────────── */
-[data-theme="ochre"] {
+:root:not(.dark)[data-theme="ochre"] {
   --primary: 30 58% 46%; --ring: 30 58% 46%; --sidebar-primary: 30 58% 46%; --sidebar-ring: 30 58% 46%;
   --background: 36 36% 91%; --card: 36 30% 87%; --popover: 36 30% 87%; --sidebar: 36 32% 89%; --navbar-bg: 36 30% 85%;
   --border: 36 24% 75%; --card-border: 36 24% 73%; --sidebar-border: 36 24% 73%; --popover-border: 36 24% 73%; --input: 36 24% 77%;
@@ -272,7 +275,7 @@
 }
 
 /* ── Mauve — soft grey-purple, dusty mauve accent ──────────────────────── */
-[data-theme="mauve"] {
+:root:not(.dark)[data-theme="mauve"] {
   --primary: 282 36% 54%; --ring: 282 36% 54%; --sidebar-primary: 282 36% 54%; --sidebar-ring: 282 36% 54%;
   --background: 282 26% 92%; --card: 282 20% 88%; --popover: 282 20% 88%; --sidebar: 282 22% 90%; --navbar-bg: 282 20% 86%;
   --border: 282 18% 76%; --card-border: 282 18% 74%; --sidebar-border: 282 18% 74%; --popover-border: 282 18% 74%; --input: 282 18% 78%;
@@ -288,7 +291,7 @@
 }
 
 /* ── Graphite — near-monochrome charcoal, cool steel accent ────────────── */
-[data-theme="graphite"] {
+:root:not(.dark)[data-theme="graphite"] {
   --primary: 212 24% 44%; --ring: 212 24% 44%; --sidebar-primary: 212 24% 44%; --sidebar-ring: 212 24% 44%;
   --background: 215 15% 90%; --card: 215 12% 86%; --popover: 215 12% 86%; --sidebar: 215 13% 88%; --navbar-bg: 215 12% 84%;
   --border: 215 10% 74%; --card-border: 215 10% 72%; --sidebar-border: 215 10% 72%; --popover-border: 215 10% 72%; --input: 215 10% 76%;
