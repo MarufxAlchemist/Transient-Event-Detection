@@ -5,7 +5,7 @@ import type { AstroEvent } from "@workspace/api-client-react/src/generated/api.s
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { ArrowLeft, ChevronLeft, ChevronRight, FileText, Filter, Info } from "lucide-react";
+import { ArrowLeft, ChevronLeft, ChevronRight, FileText, Filter, Info, Telescope } from "lucide-react";
 
 /**
  * EventsPage — the Event Archive.
@@ -91,52 +91,62 @@ function GroupCard({ group, onOpen }: { group: EventGroup; onOpen: () => void })
     <button
       onClick={onOpen}
       disabled={empty}
-      className={`text-left p-4 rounded-lg border bg-card transition-all ${
+      className={`group/card flex h-full flex-col text-left p-5 rounded-xl border bg-card transition-all ${
         empty
           ? "border-border/40 opacity-60 cursor-default"
-          : "border-border hover:border-primary/50 hover:bg-accent/20 cursor-pointer"
+          : "border-border hover:border-primary/60 hover:bg-accent/10 hover:shadow-lg hover:shadow-primary/5 hover:-translate-y-0.5 cursor-pointer"
       }`}
     >
-      <div className="flex items-start justify-between gap-3 mb-1.5">
-        <h2 className="text-base font-bold text-foreground">{group.label}</h2>
+      {/* Header: label + the archive-wide count. */}
+      <div className="flex items-start justify-between gap-3">
+        <h2 className="text-base font-bold text-foreground leading-tight">{group.label}</h2>
         <div className="text-right shrink-0">
-          <div className="font-mono text-2xl font-bold text-primary leading-none">
+          <div className="font-mono text-3xl font-bold text-primary leading-none tabular-nums">
             {group.count.toLocaleString()}
           </div>
-          <div className="text-[10px] text-muted-foreground uppercase tracking-wider mt-0.5">
+          <div className="text-[10px] text-muted-foreground uppercase tracking-wider mt-1">
             {group.count === 1 ? "event" : "events"}
           </div>
         </div>
       </div>
 
-      <p className="text-xs text-muted-foreground leading-relaxed mb-3">{group.description}</p>
+      <p className="mt-2 text-xs text-muted-foreground leading-relaxed">{group.description}</p>
 
-      {/* Composition. A group spanning several event_type labels shows them
-          rather than merging them out of sight. */}
-      <div className="flex flex-wrap items-center gap-1.5 mb-2">
-        {group.byType.map((t) => (
-          <span
-            key={t.eventType}
-            className={`text-[10px] font-mono px-1.5 py-0.5 rounded border ${badgeClass(t.eventType)}`}
-          >
-            {t.eventType} {t.count.toLocaleString()}
-          </span>
-        ))}
+      {/* Footer pinned to the bottom with mt-auto, so every card's composition
+          row and coverage line align across the grid regardless of how long the
+          description above runs — no more ragged card heights. */}
+      <div className="mt-auto pt-4 space-y-2.5">
+        {/* Composition. A group spanning several event_type labels shows them
+            rather than merging them out of sight. */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          {group.byType.map((t) => (
+            <span
+              key={t.eventType}
+              className={`text-[10px] font-mono px-1.5 py-0.5 rounded border ${badgeClass(t.eventType)}`}
+            >
+              {t.eventType} {t.count.toLocaleString()}
+            </span>
+          ))}
+        </div>
+
+        {/* Human-written follow-up coverage — the thing that makes an event
+            worth opening, so it belongs on the card. */}
+        <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground border-t border-border/40 pt-2.5">
+          <FileText className="w-3 h-3 shrink-0" />
+          <span className="font-mono text-foreground/80">{group.withCirculars.toLocaleString()}</span>
+          with GCN Circulars
+          {!empty && (
+            <ChevronRight className="w-3.5 h-3.5 ml-auto text-muted-foreground/50 transition-transform group-hover/card:translate-x-0.5 group-hover/card:text-primary" />
+          )}
+        </div>
+
+        {group.note && (
+          <p className="pt-2 border-t border-border/40 text-[10px] text-amber-500/80 leading-relaxed flex gap-1.5">
+            <Info className="w-3 h-3 shrink-0 mt-0.5" />
+            <span>{group.note}</span>
+          </p>
+        )}
       </div>
-
-      {/* Human-written follow-up coverage — the thing that makes an event
-          worth opening, so it belongs on the card. */}
-      <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
-        <FileText className="w-3 h-3 shrink-0" />
-        {group.withCirculars.toLocaleString()} with GCN Circulars
-      </div>
-
-      {group.note && (
-        <p className="mt-2 pt-2 border-t border-border/50 text-[10px] text-amber-500/80 leading-relaxed flex gap-1.5">
-          <Info className="w-3 h-3 shrink-0 mt-0.5" />
-          <span>{group.note}</span>
-        </p>
-      )}
     </button>
   );
 }
@@ -170,9 +180,9 @@ function GroupGrid({ onOpen }: { onOpen: (key: string) => void }) {
 
   if (!data) {
     return (
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
         {Array.from({ length: 5 }).map((_, i) => (
-          <Skeleton key={i} className="h-44 rounded-lg" />
+          <Skeleton key={i} className="h-52 rounded-xl" />
         ))}
       </div>
     );
@@ -180,7 +190,7 @@ function GroupGrid({ onOpen }: { onOpen: (key: string) => void }) {
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 items-stretch">
         {data.groups.map((g) => (
           <GroupCard key={g.key} group={g} onOpen={() => onOpen(g.key)} />
         ))}
@@ -440,17 +450,22 @@ export default function EventsPage() {
 
   return (
     <div className="flex flex-col h-full overflow-hidden">
-      <div className="flex items-center gap-4 px-4 py-2 border-b border-border bg-card shrink-0">
+      <div className="flex items-center gap-3 px-5 py-3 border-b border-border bg-card shrink-0">
+        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+          <Telescope className="w-5 h-5" />
+        </div>
         <div>
-          <h1 className="text-sm font-bold tracking-tight text-foreground">Event Archive</h1>
-          <p className="text-[10px] text-muted-foreground font-mono">
+          <h1 className="text-base font-bold tracking-tight text-foreground">Event Archive</h1>
+          <p className="text-xs text-muted-foreground">
             Browse by messenger — counts are for the whole archive
           </p>
         </div>
       </div>
 
-      <div className="flex-1 min-h-0 overflow-y-auto scrollbar-thin p-4">
-        <GroupGrid onOpen={(key) => setSearchParams({ group: key })} />
+      <div className="flex-1 min-h-0 overflow-y-auto scrollbar-thin p-6">
+        <div className="mx-auto max-w-screen-2xl">
+          <GroupGrid onOpen={(key) => setSearchParams({ group: key })} />
+        </div>
       </div>
     </div>
   );

@@ -1,16 +1,52 @@
 import React, { createContext, useContext, useEffect, useState } from "react";
 
+/**
+ * Colour palettes — an accent + surface hue laid on top of light/dark mode.
+ * Each id maps to a `[data-theme="<id>"]` block in index.css; "midnight" is the
+ * default and has no block (it is the base :root / .dark palette). `swatch` is a
+ * representative accent colour used only for the picker chips in Settings.
+ */
+export const PALETTES = [
+  { id: "midnight", label: "Midnight", swatch: "#8b6df0" },
+  { id: "slate", label: "Slate", swatch: "#5b93d6" },
+  { id: "teal", label: "Teal", swatch: "#3fc4b6" },
+  { id: "sage", label: "Sage", swatch: "#6cbd8a" },
+  { id: "ochre", label: "Ochre", swatch: "#d49b45" },
+  { id: "mauve", label: "Mauve", swatch: "#b589cf" },
+  { id: "graphite", label: "Graphite", swatch: "#8294aa" },
+] as const;
+
+export type PaletteId = (typeof PALETTES)[number]["id"];
+
+const DEFAULT_PALETTE: PaletteId = "midnight";
+
 interface ThemeContextType {
   isDark: boolean;
   toggleTheme: () => void;
+  palette: PaletteId;
+  setPalette: (p: PaletteId) => void;
 }
 
 const ThemeContext = createContext<ThemeContextType>({
   isDark: true,
   toggleTheme: () => {},
+  palette: DEFAULT_PALETTE,
+  setPalette: () => {},
 });
 
 const STORAGE_KEY = "astrosentinel_theme";
+const PALETTE_KEY = "astrosentinel_palette";
+
+/** The palette to start with: an explicit past choice, else the default. */
+function initialPalette(): PaletteId {
+  try {
+    const stored = localStorage.getItem(PALETTE_KEY);
+    if (stored && PALETTES.some((p) => p.id === stored)) return stored as PaletteId;
+  } catch {
+    // Storage unavailable — fall through to the default.
+  }
+  return DEFAULT_PALETTE;
+}
 
 /**
  * The theme to start with.
@@ -43,6 +79,7 @@ function initialIsDark(): boolean {
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [isDark, setIsDark] = useState(initialIsDark);
+  const [palette, setPalette] = useState<PaletteId>(initialPalette);
 
   useEffect(() => {
     if (isDark) {
@@ -61,10 +98,23 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     }
   }, [isDark]);
 
+  // The palette is a separate axis from light/dark: it sets data-theme on
+  // <html>, which the [data-theme="…"] blocks in index.css key off, and works
+  // in both modes.
+  useEffect(() => {
+    document.documentElement.setAttribute("data-theme", palette);
+    try {
+      localStorage.setItem(PALETTE_KEY, palette);
+    } catch {
+      // Same tolerance as the mode above — a palette that cannot be saved still
+      // applies for this session.
+    }
+  }, [palette]);
+
   const toggleTheme = () => setIsDark((prev) => !prev);
 
   return (
-    <ThemeContext.Provider value={{ isDark, toggleTheme }}>
+    <ThemeContext.Provider value={{ isDark, toggleTheme, palette, setPalette }}>
       {children}
     </ThemeContext.Provider>
   );

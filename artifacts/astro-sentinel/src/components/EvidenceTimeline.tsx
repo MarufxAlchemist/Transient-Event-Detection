@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Clock, FileText, Radio, Sparkles } from "lucide-react";
+import { ChevronDown, ChevronRight, Clock, FileText, Radio, Sparkles } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
 /**
@@ -166,14 +166,24 @@ function CircularRow({ entry }: { entry: TimelineEntry }) {
   );
 }
 
-export function EvidenceTimeline({ eventId }: { eventId: string }) {
+export function EvidenceTimeline({
+  eventId,
+  /** On its own dedicated page the timeline is shown directly, with no toggle. */
+  alwaysOpen = false,
+}: {
+  eventId: string;
+  alwaysOpen?: boolean;
+}) {
   const [data, setData] = useState<TimelineResponse | null>(null);
   const [failed, setFailed] = useState(false);
+  /** The single toggle: collapsed until the user clicks to reveal every entry. */
+  const [showAll, setShowAll] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
     setData(null);
     setFailed(false);
+    setShowAll(false);
     fetch(`/api/events/${eventId}/timeline`)
       .then((r) => {
         if (!r.ok) throw new Error(String(r.status));
@@ -238,42 +248,70 @@ export function EvidenceTimeline({ eventId }: { eventId: string }) {
             a statement that nothing was ever reported about it.
           </p>
         ) : (
-          <ol className="relative space-y-4 pl-5">
-            {/* The spine. Purely decorative; every marker below is a real row. */}
-            <div className="absolute left-[5px] top-1.5 bottom-1.5 w-px bg-border" aria-hidden />
-            {data.entries.map((entry, i) => {
-              const offset = offsetFrom(data.detectionTime, entry.timestamp);
-              return (
-                <li key={`${entry.kind}-${i}`} className="relative">
-                  <span
-                    className={`absolute -left-5 top-1.5 w-2.5 h-2.5 rounded-full border-2 border-background ${
-                      entry.kind === "notice" ? "bg-cyan-500" : "bg-violet-500"
-                    }`}
-                    aria-hidden
-                  />
-                  <div className="flex flex-wrap items-baseline gap-2 mb-0.5">
-                    <span className="font-mono text-[10px] text-muted-foreground">
-                      {utc(entry.timestamp)}
-                    </span>
-                    {offset && (
-                      <span className="font-mono text-[10px] text-muted-foreground/70">
-                        {offset}
-                      </span>
-                    )}
-                    {/* The meaning of the timestamp travels with it. */}
-                    <span className="text-[9px] text-muted-foreground/60 italic">
-                      {entry.timestampMeaning}
-                    </span>
-                  </div>
-                  {entry.kind === "notice" ? (
-                    <NoticeRow entry={entry} />
-                  ) : (
-                    <CircularRow entry={entry} />
-                  )}
-                </li>
-              );
-            })}
-          </ol>
+          <div className="space-y-2">
+            {/* On the event page this is a single toggle; on the dedicated
+                timeline page (alwaysOpen) the entries are shown directly. */}
+            {!alwaysOpen && (
+              <button
+                onClick={() => setShowAll((v) => !v)}
+                aria-expanded={showAll}
+                className="w-full flex items-center gap-2 rounded-md border border-border/60 bg-muted/20 px-3 py-2.5 text-left hover:bg-accent/20 transition-colors"
+              >
+                {showAll ? (
+                  <ChevronDown className="w-4 h-4 shrink-0 text-primary" />
+                ) : (
+                  <ChevronRight className="w-4 h-4 shrink-0 text-primary" />
+                )}
+                <Clock className="w-4 h-4 shrink-0 text-primary" />
+                <span className="text-sm font-semibold text-foreground">Evidence Timeline</span>
+                <span className="text-[10px] font-mono text-muted-foreground">
+                  {data.entries.length} entr{data.entries.length === 1 ? "y" : "ies"}
+                </span>
+                <span className="ml-auto text-[10px] font-medium text-primary">
+                  {showAll ? "Hide" : "Show all"}
+                </span>
+              </button>
+            )}
+
+            {(alwaysOpen || showAll) && (
+              <ol className="relative space-y-4 pl-5 pt-1">
+                {/* The spine. Purely decorative; every marker below is a real row. */}
+                <div className="absolute left-[5px] top-2.5 bottom-1.5 w-px bg-border" aria-hidden />
+                {data.entries.map((entry, i) => {
+                  const offset = offsetFrom(data.detectionTime, entry.timestamp);
+                  return (
+                    <li key={`${entry.kind}-${i}`} className="relative">
+                      <span
+                        className={`absolute -left-5 top-1.5 w-2.5 h-2.5 rounded-full border-2 border-background ${
+                          entry.kind === "notice" ? "bg-cyan-500" : "bg-violet-500"
+                        }`}
+                        aria-hidden
+                      />
+                      <div className="flex flex-wrap items-baseline gap-2 mb-0.5">
+                        <span className="font-mono text-[10px] text-muted-foreground">
+                          {utc(entry.timestamp)}
+                        </span>
+                        {offset && (
+                          <span className="font-mono text-[10px] text-muted-foreground/70">
+                            {offset}
+                          </span>
+                        )}
+                        {/* The meaning of the timestamp travels with it. */}
+                        <span className="text-[9px] text-muted-foreground/60 italic">
+                          {entry.timestampMeaning}
+                        </span>
+                      </div>
+                      {entry.kind === "notice" ? (
+                        <NoticeRow entry={entry} />
+                      ) : (
+                        <CircularRow entry={entry} />
+                      )}
+                    </li>
+                  );
+                })}
+              </ol>
+            )}
+          </div>
         )}
       </CardContent>
     </Card>

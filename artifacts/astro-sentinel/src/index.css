@@ -75,37 +75,41 @@
   --elevate-1: rgba(80,50,20,.04);
   --elevate-2: rgba(80,50,20,.08);
 
-  --background: 38 42% 95%;          /* warm cream */
-  --foreground: 30 45% 14%;          /* deep toasted brown */
-  --border: 36 28% 78%;              /* warm tan border */
-  --card: 38 35% 91%;                /* parchment card */
-  --card-foreground: 30 45% 14%;
-  --card-border: 36 28% 76%;
-  --sidebar: 38 38% 93%;             /* cream sidebar */
-  --sidebar-foreground: 30 42% 16%;
-  --sidebar-border: 36 28% 76%;
-  --sidebar-primary: 26 80% 46%;     /* warm terracotta accent */
+  /* Softened: the surfaces were near-white (L95) with near-black warm text
+     (L14) — bright and high-contrast enough to strain the eyes. Dropped the
+     background to a calmer tinted L91, eased the text to L22, and toned the
+     terracotta accent down a little. */
+  --background: 38 30% 91%;          /* soft warm cream */
+  --foreground: 30 28% 22%;          /* eased warm brown, not near-black */
+  --border: 36 22% 75%;
+  --card: 38 24% 87%;                /* dimmer parchment card */
+  --card-foreground: 30 28% 22%;
+  --card-border: 36 22% 73%;
+  --sidebar: 38 26% 89%;
+  --sidebar-foreground: 30 28% 22%;
+  --sidebar-border: 36 22% 73%;
+  --sidebar-primary: 26 68% 48%;     /* toned terracotta accent */
   --sidebar-primary-foreground: 0 0% 100%;
-  --sidebar-accent: 38 28% 86%;
-  --sidebar-accent-foreground: 30 45% 14%;
-  --sidebar-accent-border: 36 28% 78%;
-  --sidebar-ring: 26 80% 46%;
-  --popover: 38 35% 91%;
-  --popover-foreground: 30 45% 14%;
-  --popover-border: 36 28% 76%;
-  --primary: 26 80% 46%;             /* terracotta / warm amber */
+  --sidebar-accent: 38 22% 84%;
+  --sidebar-accent-foreground: 30 28% 22%;
+  --sidebar-accent-border: 36 22% 75%;
+  --sidebar-ring: 26 68% 48%;
+  --popover: 38 24% 87%;
+  --popover-foreground: 30 28% 22%;
+  --popover-border: 36 22% 73%;
+  --primary: 26 68% 48%;             /* toned terracotta / warm amber */
   --primary-foreground: 0 0% 100%;
-  --secondary: 38 28% 86%;
-  --secondary-foreground: 30 45% 14%;
-  --muted: 38 25% 85%;
-  --muted-foreground: 30 20% 44%;    /* warm medium brown */
-  --accent: 38 28% 86%;
-  --accent-foreground: 30 45% 14%;
-  --destructive: 0 68% 42%;
+  --secondary: 38 22% 84%;
+  --secondary-foreground: 30 28% 22%;
+  --muted: 38 20% 84%;
+  --muted-foreground: 30 16% 42%;
+  --accent: 38 22% 84%;
+  --accent-foreground: 30 28% 22%;
+  --destructive: 0 62% 45%;
   --destructive-foreground: 0 0% 100%;
-  --input: 36 28% 80%;
-  --ring: 26 80% 46%;
-  --navbar-bg: 38 35% 89%;           /* slightly darker warm beige navbar */
+  --input: 36 22% 78%;
+  --ring: 26 68% 48%;
+  --navbar-bg: 38 24% 85%;
 
   /* Event type colors — tuned for warm light background */
   --chart-1: 24 90% 46%;    /* GRB: burnt orange */
@@ -192,6 +196,114 @@
   --shadow-lg: 0px 8px 16px 0px rgba(0,0,0,0.4);
   --shadow-xl: 0px 12px 24px 0px rgba(0,0,0,0.5);
   --shadow-2xl: 0px 16px 32px 0px rgba(0,0,0,0.6);
+}
+
+/* ═══ Colour palettes ════════════════════════════════════════════════════════
+   A palette is an accent + surface hue laid on top of the light/dark mode, via
+   a data-theme attribute on <html>. "midnight" is the default and needs no block
+   — it is the :root / .dark values above. Each palette only shifts the hue of the
+   accent, surfaces and borders; it leaves the foreground/text variables from the
+   base mode untouched so contrast stays correct. All are desaturated for a sober,
+   calm look rather than a vivid one. The *-border derived vars resolve from
+   --muted / --accent / etc. at use time, so overriding those updates them too. */
+
+/* ── Slate — cool blue-grey, steel accent ──────────────────────────────── */
+/* Scoped :root:not(.dark) so these light-mode overrides — the foreground vars
+   especially — never leak into dark mode, where they would tie .dark on
+   specificity, win on source order, and paint dark text on a dark background. */
+:root:not(.dark)[data-theme="slate"] {
+  --primary: 212 56% 46%; --ring: 212 56% 46%; --sidebar-primary: 212 56% 46%; --sidebar-ring: 212 56% 46%;
+  --background: 211 34% 91%; --card: 211 28% 87%; --popover: 211 28% 87%; --sidebar: 211 30% 89%; --navbar-bg: 211 28% 85%;
+  --border: 211 22% 75%; --card-border: 211 22% 73%; --sidebar-border: 211 22% 73%; --popover-border: 211 22% 73%; --input: 211 22% 77%;
+  --muted: 211 22% 84%; --accent: 211 24% 84%; --secondary: 211 24% 84%; --sidebar-accent: 211 24% 84%;
+  --foreground: 213 28% 24%; --card-foreground: 213 28% 24%; --popover-foreground: 213 28% 24%; --sidebar-foreground: 213 28% 24%; --secondary-foreground: 213 28% 24%; --accent-foreground: 213 28% 24%;
+  --muted-foreground: 213 15% 42%;
+}
+.dark[data-theme="slate"] {
+  --primary: 210 58% 60%; --ring: 210 58% 60%; --sidebar-primary: 210 58% 60%; --sidebar-ring: 210 58% 60%;
+  --background: 215 28% 9%; --card: 215 24% 12%; --popover: 215 24% 12%; --sidebar: 215 30% 8%; --navbar-bg: 215 30% 7%;
+  --border: 215 20% 20%; --card-border: 215 20% 22%; --sidebar-border: 215 20% 18%; --popover-border: 215 20% 22%; --input: 215 20% 20%;
+  --muted: 215 22% 15%; --accent: 215 22% 16%; --secondary: 215 22% 16%; --sidebar-accent: 215 22% 16%;
+}
+
+/* ── Teal — deep petrol, muted teal accent ─────────────────────────────── */
+:root:not(.dark)[data-theme="teal"] {
+  --primary: 184 50% 38%; --ring: 184 50% 38%; --sidebar-primary: 184 50% 38%; --sidebar-ring: 184 50% 38%;
+  --background: 186 32% 91%; --card: 186 26% 87%; --popover: 186 26% 87%; --sidebar: 186 28% 89%; --navbar-bg: 186 26% 85%;
+  --border: 186 22% 75%; --card-border: 186 22% 73%; --sidebar-border: 186 22% 73%; --popover-border: 186 22% 73%; --input: 186 22% 77%;
+  --muted: 186 22% 84%; --accent: 186 24% 84%; --secondary: 186 24% 84%; --sidebar-accent: 186 24% 84%;
+  --foreground: 190 30% 20%; --card-foreground: 190 30% 20%; --popover-foreground: 190 30% 20%; --sidebar-foreground: 190 30% 20%; --secondary-foreground: 190 30% 20%; --accent-foreground: 190 30% 20%;
+  --muted-foreground: 190 16% 38%;
+}
+.dark[data-theme="teal"] {
+  --primary: 178 52% 50%; --ring: 178 52% 50%; --sidebar-primary: 178 52% 50%; --sidebar-ring: 178 52% 50%;
+  --background: 195 34% 8%; --card: 195 28% 11%; --popover: 195 28% 11%; --sidebar: 195 36% 7%; --navbar-bg: 195 36% 6%;
+  --border: 195 24% 18%; --card-border: 195 24% 20%; --sidebar-border: 195 24% 16%; --popover-border: 195 24% 20%; --input: 195 24% 18%;
+  --muted: 195 26% 14%; --accent: 195 26% 15%; --secondary: 195 26% 15%; --sidebar-accent: 195 26% 15%;
+}
+
+/* ── Sage — muted green-grey, soft green accent ────────────────────────── */
+:root:not(.dark)[data-theme="sage"] {
+  --primary: 148 34% 40%; --ring: 148 34% 40%; --sidebar-primary: 148 34% 40%; --sidebar-ring: 148 34% 40%;
+  --background: 144 28% 91%; --card: 144 22% 87%; --popover: 144 22% 87%; --sidebar: 144 24% 89%; --navbar-bg: 144 22% 85%;
+  --border: 144 18% 75%; --card-border: 144 18% 73%; --sidebar-border: 144 18% 73%; --popover-border: 144 18% 73%; --input: 144 18% 77%;
+  --muted: 144 18% 84%; --accent: 144 20% 84%; --secondary: 144 20% 84%; --sidebar-accent: 144 20% 84%;
+  --foreground: 150 26% 20%; --card-foreground: 150 26% 20%; --popover-foreground: 150 26% 20%; --sidebar-foreground: 150 26% 20%; --secondary-foreground: 150 26% 20%; --accent-foreground: 150 26% 20%;
+  --muted-foreground: 150 14% 38%;
+}
+.dark[data-theme="sage"] {
+  --primary: 145 36% 56%; --ring: 145 36% 56%; --sidebar-primary: 145 36% 56%; --sidebar-ring: 145 36% 56%;
+  --background: 150 16% 9%; --card: 150 13% 12%; --popover: 150 13% 12%; --sidebar: 150 18% 8%; --navbar-bg: 150 18% 7%;
+  --border: 150 12% 19%; --card-border: 150 12% 21%; --sidebar-border: 150 12% 17%; --popover-border: 150 12% 21%; --input: 150 12% 19%;
+  --muted: 150 12% 15%; --accent: 150 12% 16%; --secondary: 150 12% 16%; --sidebar-accent: 150 12% 16%;
+}
+
+/* ── Ochre — warm taupe, muted amber accent ────────────────────────────── */
+:root:not(.dark)[data-theme="ochre"] {
+  --primary: 30 58% 46%; --ring: 30 58% 46%; --sidebar-primary: 30 58% 46%; --sidebar-ring: 30 58% 46%;
+  --background: 36 36% 91%; --card: 36 30% 87%; --popover: 36 30% 87%; --sidebar: 36 32% 89%; --navbar-bg: 36 30% 85%;
+  --border: 36 24% 75%; --card-border: 36 24% 73%; --sidebar-border: 36 24% 73%; --popover-border: 36 24% 73%; --input: 36 24% 77%;
+  --muted: 36 24% 84%; --accent: 36 26% 84%; --secondary: 36 26% 84%; --sidebar-accent: 36 26% 84%;
+  --foreground: 30 34% 22%; --card-foreground: 30 34% 22%; --popover-foreground: 30 34% 22%; --sidebar-foreground: 30 34% 22%; --secondary-foreground: 30 34% 22%; --accent-foreground: 30 34% 22%;
+  --muted-foreground: 30 20% 40%;
+}
+.dark[data-theme="ochre"] {
+  --primary: 36 58% 55%; --ring: 36 58% 55%; --sidebar-primary: 36 58% 55%; --sidebar-ring: 36 58% 55%;
+  --background: 30 18% 9%; --card: 30 15% 12%; --popover: 30 15% 12%; --sidebar: 30 20% 8%; --navbar-bg: 30 20% 7%;
+  --border: 30 14% 20%; --card-border: 30 14% 22%; --sidebar-border: 30 14% 18%; --popover-border: 30 14% 22%; --input: 30 14% 20%;
+  --muted: 30 14% 15%; --accent: 30 14% 16%; --secondary: 30 14% 16%; --sidebar-accent: 30 14% 16%;
+}
+
+/* ── Mauve — soft grey-purple, dusty mauve accent ──────────────────────── */
+:root:not(.dark)[data-theme="mauve"] {
+  --primary: 282 36% 54%; --ring: 282 36% 54%; --sidebar-primary: 282 36% 54%; --sidebar-ring: 282 36% 54%;
+  --background: 282 26% 92%; --card: 282 20% 88%; --popover: 282 20% 88%; --sidebar: 282 22% 90%; --navbar-bg: 282 20% 86%;
+  --border: 282 18% 76%; --card-border: 282 18% 74%; --sidebar-border: 282 18% 74%; --popover-border: 282 18% 74%; --input: 282 18% 78%;
+  --muted: 282 18% 85%; --accent: 282 20% 85%; --secondary: 282 20% 85%; --sidebar-accent: 282 20% 85%;
+  --foreground: 282 24% 24%; --card-foreground: 282 24% 24%; --popover-foreground: 282 24% 24%; --sidebar-foreground: 282 24% 24%; --secondary-foreground: 282 24% 24%; --accent-foreground: 282 24% 24%;
+  --muted-foreground: 282 14% 44%;
+}
+.dark[data-theme="mauve"] {
+  --primary: 280 34% 66%; --ring: 280 34% 66%; --sidebar-primary: 280 34% 66%; --sidebar-ring: 280 34% 66%;
+  --background: 270 15% 9%; --card: 270 13% 12%; --popover: 270 13% 12%; --sidebar: 270 16% 8%; --navbar-bg: 270 16% 7%;
+  --border: 270 12% 20%; --card-border: 270 12% 22%; --sidebar-border: 270 12% 18%; --popover-border: 270 12% 22%; --input: 270 12% 20%;
+  --muted: 270 12% 15%; --accent: 270 12% 16%; --secondary: 270 12% 16%; --sidebar-accent: 270 12% 16%;
+}
+
+/* ── Graphite — near-monochrome charcoal, cool steel accent ────────────── */
+:root:not(.dark)[data-theme="graphite"] {
+  --primary: 212 24% 44%; --ring: 212 24% 44%; --sidebar-primary: 212 24% 44%; --sidebar-ring: 212 24% 44%;
+  --background: 215 15% 90%; --card: 215 12% 86%; --popover: 215 12% 86%; --sidebar: 215 13% 88%; --navbar-bg: 215 12% 84%;
+  --border: 215 10% 74%; --card-border: 215 10% 72%; --sidebar-border: 215 10% 72%; --popover-border: 215 10% 72%; --input: 215 10% 76%;
+  --muted: 215 11% 83%; --accent: 215 12% 83%; --secondary: 215 12% 83%; --sidebar-accent: 215 12% 83%;
+  --foreground: 215 18% 23%; --card-foreground: 215 18% 23%; --popover-foreground: 215 18% 23%; --sidebar-foreground: 215 18% 23%; --secondary-foreground: 215 18% 23%; --accent-foreground: 215 18% 23%;
+  --muted-foreground: 215 11% 41%;
+}
+.dark[data-theme="graphite"] {
+  --primary: 212 28% 60%; --ring: 212 28% 60%; --sidebar-primary: 212 28% 60%; --sidebar-ring: 212 28% 60%;
+  --background: 220 10% 9%; --card: 220 8% 12%; --popover: 220 8% 12%; --sidebar: 220 11% 8%; --navbar-bg: 220 11% 7%;
+  --border: 220 8% 20%; --card-border: 220 8% 22%; --sidebar-border: 220 8% 18%; --popover-border: 220 8% 22%; --input: 220 8% 20%;
+  --muted: 220 8% 15%; --accent: 220 8% 16%; --secondary: 220 8% 16%; --sidebar-accent: 220 8% 16%;
 }
 
 @layer base {

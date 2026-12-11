@@ -22,9 +22,18 @@ function aitoff(lonDeg: number, latDeg: number): [number, number] {
   return [x, y];
 }
 
+// The Aitoff projection above returns x in [-π, π] and y in [-π/2, π/2] — the
+// bounding ellipse is 2:1. Normalise by those half-extents so the full sky fills
+// the clip ellipse exactly. Dividing x by 2 and y by 1 (as this once did) scaled
+// the sky ~π/2× too wide: the outer third on every side fell outside the clip
+// ellipse and was silently cut off, taking any event near the ±180° edge with
+// it. This is a uniform rescale, so plotted angular separations are unchanged.
+const AITOFF_X_MAX = Math.PI;
+const AITOFF_Y_MAX = Math.PI / 2;
+
 function toSvg(ax: number, ay: number, W: number, H: number): [number, number] {
-  const px = ((ax / 2 + 1) / 2) * W;
-  const py = ((1 - ay) / 2) * H;
+  const px = ((ax / AITOFF_X_MAX + 1) / 2) * W;
+  const py = ((1 - ay / AITOFF_Y_MAX) / 2) * H;
   return [px, py];
 }
 
@@ -162,6 +171,26 @@ export function SkyMap({ events, selectedEvent, onSelectEvent }: SkyMapProps) {
     feMerge.appendChild(m1); feMerge.appendChild(m2);
     filter.appendChild(feBlur); filter.appendChild(feMerge);
     defs.appendChild(filter);
+
+    // Radial gradient for the sky — gives the disc depth rather than a flat
+    // fill: a touch brighter toward the centre, fading to near-black at the rim.
+    const bgGradId = `sky-bg-${uid}`;
+    const grad = document.createElementNS(ns, 'radialGradient');
+    grad.setAttribute('id', bgGradId);
+    grad.setAttribute('cx', '50%');
+    grad.setAttribute('cy', '40%');
+    grad.setAttribute('r', '72%');
+    const gradStops: [string, string][] = isDark
+      ? [['0%', 'hsl(221 58% 12%)'], ['55%', 'hsl(224 60% 7%)'], ['100%', 'hsl(230 65% 4%)']]
+      : [['0%', 'hsl(42 50% 93%)'], ['100%', 'hsl(34 36% 80%)']];
+    for (const [off, col] of gradStops) {
+      const stop = document.createElementNS(ns, 'stop');
+      stop.setAttribute('offset', off);
+      stop.setAttribute('stop-color', col);
+      grad.appendChild(stop);
+    }
+    defs.appendChild(grad);
+
     svg.appendChild(defs);
     svg.appendChild(root);
 
@@ -173,8 +202,38 @@ export function SkyMap({ events, selectedEvent, onSelectEvent }: SkyMapProps) {
     const bg = document.createElementNS(ns, 'ellipse');
     bg.setAttribute('cx', String(W / 2)); bg.setAttribute('cy', String(H / 2));
     bg.setAttribute('rx', String(W / 2 - 2)); bg.setAttribute('ry', String(H / 2 - 2));
-    bg.setAttribute('fill', colors.bg);
+    bg.setAttribute('fill', `url(#${bgGradId})`);
     skyGroup.appendChild(bg);
+
+    // Starfield (dark mode only) — a scatter of faint stars for depth. Seeded
+    // so the pattern is stable across redraws rather than twinkling on every
+    // resize, and drawn under the graticule so the grid and events read over it.
+    if (isDark) {
+      let seed = 0x9e3779b9;
+      const rand = () => {
+        seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+        return seed / 0x7fffffff;
+      };
+      const stars = document.createElementNS(ns, 'g');
+      const rx = W / 2 - 3;
+      const ry = H / 2 - 3;
+      const starCount = Math.round(W / 4);
+      for (let i = 0; i < starCount; i++) {
+        // Uniform within the ellipse: sqrt keeps them from clumping at centre.
+        const r = Math.sqrt(rand());
+        const th = rand() * 2 * Math.PI;
+        const sx = W / 2 + r * rx * Math.cos(th);
+        const sy = H / 2 + r * ry * Math.sin(th);
+        const star = document.createElementNS(ns, 'circle');
+        star.setAttribute('cx', sx.toFixed(1));
+        star.setAttribute('cy', sy.toFixed(1));
+        star.setAttribute('r', (rand() * 0.8 + 0.25).toFixed(2));
+        star.setAttribute('fill', rand() > 0.85 ? 'hsl(210 80% 85%)' : '#ffffff');
+        star.setAttribute('opacity', (rand() * 0.45 + 0.12).toFixed(2));
+        stars.appendChild(star);
+      }
+      skyGroup.appendChild(stars);
+    }
 
     // Graticule grid
     const gridGroup = document.createElementNS(ns, 'g');
@@ -332,7 +391,19 @@ export function SkyMap({ events, selectedEvent, onSelectEvent }: SkyMapProps) {
     skyGroup.appendChild(eventGroup);
     root.appendChild(skyGroup);
 
-    // Oval border
+    // Oval border — a soft outer halo behind a crisp rim, so the disc reads as
+    // a lit object against the page rather than a flat cut-out.
+    if (isDark) {
+      const halo = document.createElementNS(ns, 'ellipse');
+      halo.setAttribute('cx', String(W / 2)); halo.setAttribute('cy', String(H / 2));
+      halo.setAttribute('rx', String(W / 2 - 2)); halo.setAttribute('ry', String(H / 2 - 2));
+      halo.setAttribute('fill', 'none');
+      halo.setAttribute('stroke', 'hsl(210 90% 60%)');
+      halo.setAttribute('stroke-width', '2.5');
+      halo.setAttribute('opacity', '0.25');
+      halo.setAttribute('filter', `url(#${glowId})`);
+      root.appendChild(halo);
+    }
     const border = document.createElementNS(ns, 'ellipse');
     border.setAttribute('cx', String(W / 2)); border.setAttribute('cy', String(H / 2));
     border.setAttribute('rx', String(W / 2 - 2)); border.setAttribute('ry', String(H / 2 - 2));
@@ -341,8 +412,19 @@ export function SkyMap({ events, selectedEvent, onSelectEvent }: SkyMapProps) {
     border.setAttribute('stroke-width', '1.5');
     root.appendChild(border);
 
-    // Legend
+    // Legend — a rounded backing pill keeps the labels legible over whatever
+    // part of the sky sits behind them.
     const legendY = H - 16;
+    const legendPill = document.createElementNS(ns, 'rect');
+    legendPill.setAttribute('x', String(W * 0.2));
+    legendPill.setAttribute('y', String(legendY - 11));
+    legendPill.setAttribute('width', String(W * 0.52));
+    legendPill.setAttribute('height', '22');
+    legendPill.setAttribute('rx', '11');
+    legendPill.setAttribute('fill', isDark ? 'hsl(224 55% 6% / 0.65)' : 'hsl(38 40% 90% / 0.7)');
+    legendPill.setAttribute('stroke', colors.border);
+    legendPill.setAttribute('stroke-width', '0.75');
+    root.appendChild(legendPill);
     const legendItems = isDark
       ? [
           { type: 'GRB', color: '#f59e0b', x: W * 0.25 },
