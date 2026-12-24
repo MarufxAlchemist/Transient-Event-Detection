@@ -171,6 +171,24 @@ export const grbFitJobs = coreSchema.table(
     t1: doublePrecision("t1"),
     t2: doublePrecision("t2"),
 
+    /**
+     * Time-integrated (default) or time-resolved (migration 0029).
+     *
+     * A `tresolved` job fits one spectrum per slice of [t1, t2] and stores its
+     * results in `core.grb_tres_slices`, NOT here or in `grb_spectral_fits` —
+     * a run of N slices has no single integrated spectrum to put in a fit row.
+     */
+    mode: text("mode").notNull().default("tintegrated").$type<GrbFitMode>(),
+
+    /**
+     * tresolved only: how many equal-width slices to split [t1, t2] into
+     * (pipeline `slice_mode='equal'`, `n_equal`). NULL for a tintegrated job;
+     * the migration's CHECK keeps the two in step. Equal-width is deliberate —
+     * it needs no prior light-curve extraction and the scheme is stated, not
+     * inferred from the data.
+     */
+    nSlices: integer("n_slices"),
+
     status: text("status").notNull().default("pending").$type<GrbFitJobStatus>(),
     attempts: integer("attempts").notNull().default(0),
     /** Exception text from the failed attempt. NULL while the job is healthy. */
@@ -391,6 +409,119 @@ export const grbSpectralFits = coreSchema.table(
 export type GrbSpectralFit = typeof grbSpectralFits.$inferSelect;
 export type InsertGrbSpectralFit = typeof grbSpectralFits.$inferInsert;
 
+// ─── core.grb_tres_slices (migration 0029) ───────────────────────────────────
+
+/**
+ * One fitted time slice of a time-resolved (`tresolved`) run.
+ *
+ * WHY NOT A grb_spectral_fits ROW PER SLICE, OR A PARENT FIT ROW
+ * ──────────────────────────────────────────────────────────────
+ * A time-resolved run fits N spectra, one per slice; it has no single
+ * integrated alpha/Ep. `grb_spectral_fits` makes those columns NOT NULL, so a
+ * parent row would have to invent them. Instead a slice is its own record,
+ * keyed to the JOB that produced the run — the run's provenance (model,
+ * detectors, pipeline SHA, timing) lives on that `grb_fit_jobs` row, and the
+ * slices hang off it. Each slice IS a genuine fit, so its parameter columns
+ * carry the same NOT NULL rules and the same asymmetric-offset meaning as the
+ * time-integrated fit.
+ *
+ * Validation is stored INLINE here (`checksRun` + `flags`) rather than in
+ * `core.grb_validation_flags`, which is scoped to a `grb_spectral_fits` id.
+ * The literature-comparison check is NOT run per slice: published values are
+ * time-integrated, so a slice-by-slice comparison would be a category error.
+ */
+export const grbTresSlices = coreSchema.table(
+  "grb_tres_slices",
+  {
+    id: bigserial("id", { mode: "bigint" }).primaryKey(),
+
+    /**
+     * The run this slice belongs to. ON DELETE CASCADE — a slice has no meaning
+     * apart from its run, unlike a time-integrated fit which survives its job
+     * being pruned.
+     */
+    jobId: bigint("job_id", { mode: "bigint" })
+      .notNull()
+      .references(() => grbFitJobs.id, { onDelete: "cascade" }),
+    eventPk: bigint("event_pk", { mode: "bigint" })
+      .notNull()
+      .references(() => events.id, { onDelete: "cascade" }),
+    eventId: text("event_id").notNull(),
+
+    /** 1-based slice index (the pipeline numbers slices from 1). */
+    sliceIdx: integer("slice_idx").notNull(),
+    /** Slice window [s, relative to trigger], from `ctx.time_slices`. */
+    tStart: doublePrecision("t_start").notNull(),
+    tStop: doublePrecision("t_stop").notNull(),
+
+    model: text("model").notNull(),
+    detectorCfg: text("detector_cfg").notNull().$type<GrbDetectorCfg>(),
+    fitDets: text("fit_dets").array().notNull(),
+    includeBgo: boolean("include_bgo").notNull(),
+    nlive: integer("nlive").notNull(),
+
+    // ── Fitted parameters (asymmetric 1-sigma offsets) ────────────────────
+    alpha: doublePrecision("alpha").notNull(),
+    alphaLow: doublePrecision("alpha_low").notNull(),
+    alphaHigh: doublePrecision("alpha_high").notNull(),
+    /** NULL = the model has no high-energy index (CPL family), not zero. */
+    beta: doublePrecision("beta"),
+    betaLow: doublePrecision("beta_low"),
+    betaHigh: doublePrecision("beta_high"),
+    epBest: doublePrecision("ep_best").notNull(),
+    epLow: doublePrecision("ep_low").notNull(),
+    epHigh: doublePrecision("ep_high").notNull(),
+    amplitude: doublePrecision("amplitude").notNull(),
+    vfvBest: doublePrecision("vfv_best"),
+    vfvLow: doublePrecision("vfv_low"),
+    vfvHigh: doublePrecision("vfv_high"),
+
+    /** false = ran into a prior edge; NULL = model has no Ep parameter. */
+    epConstrained: boolean("ep_constrained"),
+    logEpHitsPriorLow: boolean("log_ep_hits_prior_low"),
+    logEpHitsPriorHigh: boolean("log_ep_hits_prior_high"),
+
+    // ── Per-slice validation, inline (see table comment) ──────────────────
+    /** Checks that executed for this slice; skipped checks are absent. */
+    checksRun: text("checks_run").array(),
+    /** Findings verbatim: [{checkName, severity, message, referenceUrl}]. */
+    flags: jsonb("flags")
+      .notNull()
+      .default(sql`'[]'::jsonb`)
+      .$type<
+        Array<{
+          checkName: string;
+          severity: GrbValidationSeverity;
+          message: string;
+          referenceUrl: string | null;
+        }>
+      >(),
+
+    // ── Provenance / reproducibility ──────────────────────────────────────
+    hdf5Path: text("hdf5_path"),
+    hdf5Key: text("hdf5_key"),
+    fitDir: text("fit_dir"),
+    fitFingerprint: text("fit_fingerprint"),
+    extractionFingerprint: text("extraction_fingerprint"),
+    pipelineVersion: text("pipeline_version"),
+    /** The complete extract_params() row for this slice, verbatim. */
+    rawParams: jsonb("raw_params").notNull().$type<Record<string, unknown>>(),
+
+    fitTimestamp: timestamp("fit_timestamp", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("grb_tres_slices_job_slice_uniq").on(t.jobId, t.sliceIdx),
+    index("grb_tres_slices_job_idx").on(t.jobId, t.sliceIdx),
+    index("grb_tres_slices_event_idx").on(t.eventPk, t.createdAt),
+  ],
+);
+
+export type GrbTresSlice = typeof grbTresSlices.$inferSelect;
+export type InsertGrbTresSlice = typeof grbTresSlices.$inferInsert;
+
 // ─── core.grb_validation_flags ───────────────────────────────────────────────
 
 /**
@@ -564,6 +695,12 @@ export type InsertGrbPipelineSync = typeof grbPipelineSyncs.$inferInsert;
 export const grbFitJobsRelations = relations(grbFitJobs, ({ one, many }) => ({
   event: one(events, { fields: [grbFitJobs.eventPk], references: [events.id] }),
   fits: many(grbSpectralFits),
+  tresSlices: many(grbTresSlices),
+}));
+
+export const grbTresSlicesRelations = relations(grbTresSlices, ({ one }) => ({
+  event: one(events, { fields: [grbTresSlices.eventPk], references: [events.id] }),
+  job: one(grbFitJobs, { fields: [grbTresSlices.jobId], references: [grbFitJobs.id] }),
 }));
 
 export const grbSpectralFitsRelations = relations(grbSpectralFits, ({ one, many }) => ({

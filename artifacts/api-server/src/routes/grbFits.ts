@@ -25,12 +25,13 @@
  */
 
 import { Router } from "express";
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import {
   db,
   eventsTable,
   grbFitJobs,
   grbSpectralFits,
+  grbTresSlices,
   grbValidationFlags,
   GRB_DETECTOR_CFGS,
   type GrbDetectorCfg,
@@ -137,6 +138,53 @@ function formatFit(row: typeof grbSpectralFits.$inferSelect) {
     rawParams:     raw,
     fitTimestamp:  row.fitTimestamp ? row.fitTimestamp.toISOString() : null,
     createdAt:     row.createdAt.toISOString(),
+  };
+}
+
+/**
+ * Shape one time-resolved slice for the wire.
+ *
+ * Same asymmetric-offset discipline as formatFit — the error fields are
+ * OFFSETS and are never pre-summed into bounds — plus the per-slice validation
+ * stored inline (`checksRun` / `flags`) rather than in grb_validation_flags.
+ */
+function formatSlice(row: typeof grbTresSlices.$inferSelect) {
+  const raw = (row.rawParams ?? {}) as Record<string, unknown>;
+  const num = (k: string): number | null => {
+    const v = raw[k];
+    return typeof v === "number" && Number.isFinite(v) ? v : null;
+  };
+  return {
+    id:          String(row.id),
+    sliceIdx:    row.sliceIdx,
+    tStart:      row.tStart,
+    tStop:       row.tStop,
+    alpha:       row.alpha,
+    alphaLow:    row.alphaLow,
+    alphaHigh:   row.alphaHigh,
+    // null = the fitted model has no high-energy index (CPL family), NOT zero.
+    beta:        row.beta ?? null,
+    betaLow:     row.betaLow ?? null,
+    betaHigh:    row.betaHigh ?? null,
+    epBest:      row.epBest,
+    epLow:       row.epLow,
+    epHigh:      row.epHigh,
+    amplitude:   row.amplitude,
+    vfvBest:     row.vfvBest ?? null,
+    vfvLow:      row.vfvLow ?? null,
+    vfvHigh:     row.vfvHigh ?? null,
+    // false = reached a prior edge; null = model has no Ep parameter.
+    epConstrained:      row.epConstrained ?? null,
+    logEpHitsPriorLow:  row.logEpHitsPriorLow ?? null,
+    logEpHitsPriorHigh: row.logEpHitsPriorHigh ?? null,
+    epPrior: {
+      oneSigmaMin: num("log_Ep_1sigma_min"),
+      oneSigmaMax: num("log_Ep_1sigma_max"),
+      priorLo:     num("log_Ep_prior_lo"),
+      priorHi:     num("log_Ep_prior_hi"),
+    },
+    checksRun:   row.checksRun ?? [],
+    flags:       row.flags ?? [],
   };
 }
 
@@ -247,6 +295,69 @@ router.get("/events/:id/validation", async (req, res) => {
   });
 });
 
+// ─── GET /events/:id/tres-slices ─────────────────────────────────────────────
+//
+// The latest time-resolved run for this event: the Ep/alpha EVOLUTION across
+// the burst, one entry per slice. A tres run stores no grb_spectral_fits row
+// (it has no single integrated spectrum), so this reads core.grb_tres_slices
+// directly. "Latest run" = the slices belonging to the most recently created
+// slice's job; returns an empty list (not 404) when no tres run exists.
+
+router.get("/events/:id/tres-slices", async (req, res) => {
+  const id = parseEventId(req.params);
+  if (id === null) {
+    res.status(400).json({ error: "Invalid event ID — must be a positive integer" });
+    return;
+  }
+
+  const [latest] = await db
+    .select({ jobId: grbTresSlices.jobId })
+    .from(grbTresSlices)
+    .where(eq(grbTresSlices.eventPk, BigInt(id)))
+    .orderBy(desc(grbTresSlices.createdAt), desc(grbTresSlices.id))
+    .limit(1);
+
+  if (!latest) {
+    res.json({ jobId: null, model: null, detectorCfg: null, nSlices: 0, slices: [] });
+    return;
+  }
+
+  const [slices, [job]] = await Promise.all([
+    db
+      .select()
+      .from(grbTresSlices)
+      .where(eq(grbTresSlices.jobId, latest.jobId))
+      .orderBy(asc(grbTresSlices.sliceIdx)),
+    db
+      .select({
+        id:          grbFitJobs.id,
+        model:       grbFitJobs.model,
+        detectorCfg: grbFitJobs.detectorCfg,
+        nSlices:     grbFitJobs.nSlices,
+        pipelineSha: grbFitJobs.pipelineSha,
+        requestedAt: grbFitJobs.requestedAt,
+        finishedAt:  grbFitJobs.finishedAt,
+      })
+      .from(grbFitJobs)
+      .where(eq(grbFitJobs.id, latest.jobId))
+      .limit(1),
+  ]);
+
+  res.json({
+    jobId:       job ? String(job.id) : String(latest.jobId),
+    model:       job?.model ?? null,
+    detectorCfg: job?.detectorCfg ?? null,
+    // How many slices the run requested, vs. how many actually fitted (a slice
+    // whose fit produced no posterior is skipped, so these can differ).
+    nSlices:     job?.nSlices ?? slices.length,
+    nFitted:     slices.length,
+    pipelineVersion: job?.pipelineSha ?? null,
+    requestedAt: job?.requestedAt ? job.requestedAt.toISOString() : null,
+    finishedAt:  job?.finishedAt ? job.finishedAt.toISOString() : null,
+    slices:      slices.map(formatSlice),
+  });
+});
+
 // ─── POST /events/:id/fit-jobs ───────────────────────────────────────────────
 //
 // Manually enqueue a fit. The primary way jobs are created today, because the
@@ -265,6 +376,7 @@ router.post("/events/:id/fit-jobs", requireAuth, async (req, res) => {
 
   const body = (req.body ?? {}) as {
     t1?: unknown; t2?: unknown; model?: unknown; detectorCfg?: unknown; detector_cfg?: unknown;
+    mode?: unknown; nSlices?: unknown; n_slices?: unknown;
   };
 
   // ── Window: required, and never inferred ──────────────────────────────────
@@ -304,6 +416,33 @@ router.post("/events/:id/fit-jobs", requireAuth, async (req, res) => {
     res.status(400).json({
       error: `detectorCfg must be one of: ${GRB_DETECTOR_CFGS.join(", ")}`,
     });
+    return;
+  }
+
+  // ── Mode: time-integrated (default) or time-resolved ───────────────────────
+  // A tresolved job splits [t1, t2] into nSlices equal-width slices and fits
+  // each. nSlices is required and >= 2 for tresolved (a time series needs at
+  // least two points), and must be absent for tintegrated — mirrors
+  // chk_grb_fit_jobs_n_slices so a bad combination is a clean 400, not a 500.
+  const mode = body.mode === undefined ? "tintegrated" : body.mode;
+  if (mode !== "tintegrated" && mode !== "tresolved") {
+    res.status(400).json({ error: "mode must be 'tintegrated' or 'tresolved'" });
+    return;
+  }
+
+  let nSlices: number | null = null;
+  if (mode === "tresolved") {
+    const rawN = body.nSlices ?? body.n_slices;
+    const n = typeof rawN === "number" ? rawN : NaN;
+    if (!Number.isInteger(n) || n < 2) {
+      res.status(400).json({
+        error: "nSlices is required for a time-resolved fit and must be an integer >= 2",
+      });
+      return;
+    }
+    nSlices = n;
+  } else if (body.nSlices !== undefined || body.n_slices !== undefined) {
+    res.status(400).json({ error: "nSlices applies only to mode 'tresolved'" });
     return;
   }
 
@@ -348,6 +487,8 @@ router.post("/events/:id/fit-jobs", requireAuth, async (req, res) => {
   // A repeated request with identical parameters would produce a second job
   // whose fit carries the same fingerprint as the first — the pipeline would
   // skip the computation and write a duplicate row.
+  // Mode is part of the identity: a tresolved run is different work from a
+  // tintegrated one over the same window/model, so both may be queued at once.
   const [existing] = await db
     .select({ id: grbFitJobs.id, status: grbFitJobs.status })
     .from(grbFitJobs)
@@ -356,6 +497,7 @@ router.post("/events/:id/fit-jobs", requireAuth, async (req, res) => {
         eq(grbFitJobs.eventPk, BigInt(id)),
         eq(grbFitJobs.model, model),
         eq(grbFitJobs.detectorCfg, detectorCfg as GrbDetectorCfg),
+        eq(grbFitJobs.mode, mode),
         inArray(grbFitJobs.status, ["pending", "running"]),
       ),
     )
@@ -363,7 +505,7 @@ router.post("/events/:id/fit-jobs", requireAuth, async (req, res) => {
 
   if (existing) {
     res.status(409).json({
-      error: `A ${existing.status} fit job already exists for this event with the same model and detector configuration`,
+      error: `A ${existing.status} ${mode} fit job already exists for this event with the same model and detector configuration`,
       jobId: String(existing.id),
     });
     return;
@@ -383,6 +525,8 @@ router.post("/events/:id/fit-jobs", requireAuth, async (req, res) => {
       nlive:       1000,
       t1,
       t2,
+      mode,
+      nSlices,
     })
     .returning();
 
@@ -395,6 +539,8 @@ router.post("/events/:id/fit-jobs", requireAuth, async (req, res) => {
       nlive:       job!.nlive,
       t1:          job!.t1,
       t2:          job!.t2,
+      mode:        job!.mode,
+      nSlices:     job!.nSlices,
       status:      job!.status,
       requestedAt: job!.requestedAt.toISOString(),
     },

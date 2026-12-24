@@ -295,3 +295,36 @@ def test_activate_for_job_picks_up_a_sync_between_jobs(env):
     second = ps.sync_pipeline().to_sha
     with ps.activate_for_job() as sha:
         assert sha == second
+
+
+def test_activate_for_job_evicts_the_modules_the_shim_aliases(env):
+    ps.sync_pipeline()
+    names = ("Code", "Code.Fermi_GBM.scripts.pipeline.fitting", "grb_config")
+    for name in names:
+        sys.modules[name] = object()
+    with ps.activate_for_job():
+        assert not [n for n in names if n in sys.modules]
+
+
+def test_rebuilt_image_activates_its_new_baked_sha(env, monkeypatch):
+    synced = ps.sync_pipeline().to_sha
+    (env["baked"] / "requirements.txt").write_text("bayspec==0.4.5\n", encoding="utf-8")
+    monkeypatch.setenv("GRB_PIPELINE_VERSION", "a" * 40)
+
+    assert ps.current_pipeline_sha() == "a" * 40
+    assert ps.get_previous_sha() == synced
+    assert ps._load_baked_pins(env["releases"]) == {"bayspec": "0.4.5"}
+
+
+def test_store_from_before_the_marker_moves_to_the_new_image(env, monkeypatch):
+    ps.current_pipeline_sha()
+    ps._baked_sha_path(env["releases"]).unlink()
+    monkeypatch.setenv("GRB_PIPELINE_VERSION", "a" * 40)
+    assert ps.current_pipeline_sha() == "a" * 40
+
+
+def test_restarting_the_same_image_keeps_a_synced_release(env):
+    synced = ps.sync_pipeline().to_sha
+    assert ps.current_pipeline_sha() == synced
+    ps.rollback()
+    assert ps.current_pipeline_sha() == "f" * 40

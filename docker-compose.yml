@@ -282,6 +282,9 @@ services:
     build:
       context: .
       dockerfile: docker/Dockerfile.grb-fit-worker
+      # multi-GRB needs a GitHub login to clone; see that step in the Dockerfile.
+      secrets:
+        - grb_pipeline_git_token
 
     restart: unless-stopped
 
@@ -296,7 +299,17 @@ services:
       PYTHONUNBUFFERED: "1"
       # Runtime pipeline sync (see backend/grb_fit_worker/pipeline_sync.py).
       # Unset GRB_PIPELINE_REPO_URL is a complete no-op — the worker stays on
-      # whatever this image baked in and never attempts a sync.
+      # whatever this image baked in (multi-GRB @ the pinned SHA) and never
+      # attempts a sync.
+      #
+      # To ENABLE runtime sync: set this to
+      # https://github.com/Kamil-Nadaf/multi-GRB.git (it ships the
+      # scripts/check_integration.py the contract gate runs) and
+      # GRB_PIPELINE_REF to the branch to track. Any signed-in dashboard user
+      # can then activate that branch's latest commit.
+      # NB: a runtime-synced commit runs against THIS image's dependency stack.
+      # If it needs newer heapy/bayspec, rebuild the image instead: the pin gate
+      # only reads requirements.txt, which multi-GRB does not have.
       GRB_PIPELINE_REPO_URL: ${GRB_PIPELINE_REPO_URL:-}
       GRB_PIPELINE_REF: ${GRB_PIPELINE_REF:-main}
       GRB_PIPELINE_GIT_TOKEN: ${GRB_PIPELINE_GIT_TOKEN:-}
@@ -400,6 +413,11 @@ services:
       options:
         max-size: "2m"
         max-file: "2"
+
+# ── Build secrets ─────────────────────────────────────────────────────────────
+secrets:
+  grb_pipeline_git_token:
+    environment: GRB_PIPELINE_GIT_TOKEN
 
 # ── Named volumes ─────────────────────────────────────────────────────────────
 volumes:

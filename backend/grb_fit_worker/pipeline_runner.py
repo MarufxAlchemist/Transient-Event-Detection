@@ -244,3 +244,171 @@ def run_fit(*, job: dict, event: dict, data_base: str | None = None) -> dict:
             "raw_params": row,
             "sel_dets": list(ctx.sel_dets),
         }
+
+
+def _slice_row(row: dict, *, model: str, detector_cfg: str, fit_dets: list,
+               include_bgo: bool, nlive: int, hdf5_path, hdf5_key, fit_dir,
+               fit_fp, ext_fp, pipeline_sha) -> dict:
+    """Map one ``extract_params(mode='tresolved')`` row to a grb_tres_slices row.
+
+    The posterior column names are the SAME as the time-integrated fit
+    (``Ep_best``, ``A``, ``vFv_best`` …) — the tresolved DataFrame just adds
+    ``slice``/``t_start``/``t_stop`` and emits one such row per slice. The
+    param keys below deliberately match ``run_fit``'s output so the existing
+    ``validate_fit`` runs over a slice unchanged.
+    """
+    clean = {k: _clean(v) for k, v in row.items()}
+    return {
+        "slice_idx": int(row["slice"]),
+        "t_start": _clean(row.get("t_start")),
+        "t_stop": _clean(row.get("t_stop")),
+        "model": model,
+        "detector_cfg": detector_cfg,
+        "fit_dets": list(fit_dets),
+        "include_bgo": include_bgo,
+        "nlive": nlive,
+        "alpha": clean.get("alpha"),
+        "alpha_low": clean.get("alpha_low"),
+        "alpha_high": clean.get("alpha_high"),
+        "beta": clean.get("beta"),
+        "beta_low": clean.get("beta_low"),
+        "beta_high": clean.get("beta_high"),
+        "ep_best": clean.get("Ep_best"),
+        "ep_low": clean.get("Ep_low"),
+        "ep_high": clean.get("Ep_high"),
+        "amplitude": clean.get("A"),
+        "vfv_best": clean.get("vFv_best"),
+        "vfv_low": clean.get("vFv_low"),
+        "vfv_high": clean.get("vFv_high"),
+        "ep_constrained": _opt_bool(row, "ep_constrained"),
+        "log_ep_hits_prior_low": _opt_bool(row, "log_Ep_hits_prior_low"),
+        "log_ep_hits_prior_high": _opt_bool(row, "log_Ep_hits_prior_high"),
+        "hdf5_path": hdf5_path,
+        "hdf5_key": hdf5_key,
+        "fit_dir": fit_dir,
+        "fit_fingerprint": fit_fp,
+        "extraction_fingerprint": ext_fp,
+        "pipeline_version": pipeline_sha,
+        "raw_params": clean,
+    }
+
+
+def run_tres_fit(*, job: dict, event: dict, data_base: str | None = None) -> dict:
+    """Run a time-resolved fit and return a run dict with one entry per slice.
+
+    Unlike ``run_fit`` this splits ``[t1, t2]`` into ``n_slices`` equal-width
+    slices (pipeline ``slice_mode='equal'``) and fits each one. Equal-width is
+    chosen on purpose: it needs no prior light-curve extraction and the slicing
+    is a stated scheme, not something inferred from the data that could vary
+    run to run. A run of N slices has no single integrated spectrum, so the
+    result is a list of slice rows, not a fit row.
+
+    Raises FitInputError for inputs that cannot be fitted; pipeline exceptions
+    propagate to the caller as a job failure.
+    """
+    from . import pipeline_sync
+
+    with pipeline_sync.activate_for_job() as pipeline_sha:
+        from pipeline.fitting import extract_params, resolve_fit_dets
+        from pipeline.paths import active_fit_dir, extraction_fingerprint, fit_fingerprint
+        from pipeline.runner import GRBPipelineRunner
+
+        for field in ("ra", "dec", "utc"):
+            if event.get(field) is None:
+                raise FitInputError(
+                    f"Event {event.get('event_id')!r} has no {field}; a fit needs a "
+                    "sky position and a trigger time to select detectors and "
+                    "generate a response."
+                )
+
+        t1, t2 = resolve_window(job, event)
+        model = job["model"]
+        nlive = int(job["nlive"])
+        include_bgo = job["detector_cfg"] == "nai_bgo"
+
+        n_slices = job.get("n_slices")
+        if n_slices is None or int(n_slices) < 2:
+            raise FitInputError(
+                f"A time-resolved fit needs n_slices >= 2; job has {n_slices!r}."
+            )
+        n_slices = int(n_slices)
+
+        name = job.get("grb_name") or event["event_id"]
+
+        ctx = build_context(
+            name=name, ra=event["ra"], dec=event["dec"], utc=event["utc"],
+            t1=t1, t2=t2, data_base=data_base,
+        )
+
+        runner = GRBPipelineRunner(
+            n_workers=1, model_name=model, nlive=nlive, include_bgo=include_bgo,
+        )
+
+        ctx = runner.load(ctx)
+        if not ctx.sel_dets or len(ctx.sel_dets) < 2:
+            raise FitInputError(
+                f"Detector auto-selection produced {ctx.sel_dets!r} for {name}; a "
+                "spectral fit needs at least two."
+            )
+
+        # slice_mode='equal' + n_equal splits [t1, t2] without needing a light
+        # curve; the runner resolves ctx.time_slices before extraction.
+        runner.run(
+            ctx,
+            stages="geometry,spectra_tres,fit_tres",
+            slice_mode="equal",
+            slice_params={"n_equal": n_slices},
+        )
+
+        df = extract_params(
+            ctx, model_name=model, mode="tresolved", nlive=nlive, include_bgo=include_bgo
+        )
+        if df is None or len(df) == 0:
+            raise FitInputError(
+                f"extract_params returned no slices for {name}; the time-resolved "
+                "fit produced no posteriors to summarise."
+            )
+
+        fit_dets = resolve_fit_dets(ctx, include_bgo=include_bgo)
+        fit_fp = fit_fingerprint(ctx, model, {}, nlive, fit_dets=fit_dets)
+        model_root = os.path.join(ctx.paths.bayspec_tresolved_path, model)
+        tres_root = active_fit_dir(model_root, fit_fp, f"canonical_fit_{model}")
+        # extract_params keys the tresolved HDF5 group on the bare model name
+        # when it wrote to the canonical directory, else on model_fp.
+        hdf5_key = model if tres_root == model_root else f"{model}_{fit_fp}"
+        ext_fp = extraction_fingerprint(ctx)
+
+        slices = [
+            _slice_row(
+                r,
+                model=model,
+                detector_cfg=job["detector_cfg"],
+                fit_dets=fit_dets,
+                include_bgo=include_bgo,
+                nlive=nlive,
+                hdf5_path=ctx.paths.bayspec_data,
+                hdf5_key=hdf5_key,
+                fit_dir=os.path.join(tres_root, f"slice_{int(r['slice']):02d}"),
+                fit_fp=fit_fp,
+                ext_fp=ext_fp,
+                pipeline_sha=pipeline_sha,
+            )
+            for r in df.to_dict(orient="records")
+        ]
+
+        return {
+            "model": model,
+            "detector_cfg": job["detector_cfg"],
+            "nlive": nlive,
+            "include_bgo": include_bgo,
+            "t1": t1,
+            "t2": t2,
+            "n_slices_requested": n_slices,
+            "n_slices_fitted": len(slices),
+            "fit_fingerprint": fit_fp,
+            "extraction_fingerprint": ext_fp,
+            "pipeline_version": pipeline_sha,
+            "sel_dets": list(ctx.sel_dets),
+            "fit_dets": list(fit_dets),
+            "slices": slices,
+        }

@@ -131,8 +131,58 @@ interface CreatedJob {
   nlive: number;
   t1: number;
   t2: number;
+  mode: string;
+  nSlices: number | null;
   status: string;
   requestedAt: string;
+}
+
+// ─── Time-resolved wire types (migration 0029 / tres-slices endpoint) ────────
+
+interface TresSlice {
+  id: string;
+  sliceIdx: number;
+  tStart: number;
+  tStop: number;
+  alpha: number;
+  alphaLow: number;
+  alphaHigh: number;
+  beta: number | null;
+  betaLow: number | null;
+  betaHigh: number | null;
+  epBest: number;
+  epLow: number;
+  epHigh: number;
+  amplitude: number;
+  vfvBest: number | null;
+  vfvLow: number | null;
+  vfvHigh: number | null;
+  /** false = reached a prior edge; null = model has no Ep parameter. */
+  epConstrained: boolean | null;
+  logEpHitsPriorLow: boolean | null;
+  logEpHitsPriorHigh: boolean | null;
+  epPrior: EpPrior;
+  checksRun: string[];
+  flags: {
+    checkName: string;
+    severity: "critical" | "warning" | "info";
+    message: string;
+    referenceUrl: string | null;
+  }[];
+}
+
+interface TresResponse {
+  jobId: string | null;
+  model: string | null;
+  detectorCfg: string | null;
+  /** Slices the run requested. */
+  nSlices: number;
+  /** Slices that actually produced a posterior (can be fewer than nSlices). */
+  nFitted: number;
+  pipelineVersion: string | null;
+  requestedAt: string | null;
+  finishedAt: string | null;
+  slices: TresSlice[];
 }
 
 // Mirrors the server's FITTABLE_MODELS / GRB_DETECTOR_CFGS.
@@ -191,6 +241,134 @@ function severityClass(sev: ValidationFlag["severity"]): string {
   }
 }
 
+// ─── Time-resolved evolution ─────────────────────────────────────────────────
+
+/**
+ * Ep(t) across the burst, drawn as points with their asymmetric 1σ error bars,
+ * plus the per-slice table beneath. The whole point is the SHAPE: one Ep over
+ * the whole burst hides hard-to-soft evolution that a slice series shows.
+ *
+ * Honesty rules carried over from the integrated panel:
+ *   • Error bars are the stored OFFSETS, [epBest - epLow, epBest + epHigh], never
+ *     a symmetric ±.
+ *   • A slice whose Ep is unconstrained (ran into a prior edge) is drawn hollow
+ *     and amber, so it reads as "not a measurement" rather than a plotted point
+ *     like the others.
+ *   • Nothing is interpolated between slices — the connecting line is a guide
+ *     only, and the points are what the fits actually produced.
+ */
+function TresEvolution({ tres }: { tres: TresResponse }) {
+  const slices = tres.slices;
+
+  // Linear scales over the slices' time span and the Ep interval extent. Guard
+  // against a degenerate single value so the plot never divides by zero.
+  const W = 320;
+  const H = 120;
+  const PAD = { l: 8, r: 8, t: 10, b: 14 };
+
+  const tMin = Math.min(...slices.map((s) => s.tStart));
+  const tMax = Math.max(...slices.map((s) => s.tStop));
+  const epLo = Math.min(...slices.map((s) => s.epBest - (s.epLow ?? 0)));
+  const epHi = Math.max(...slices.map((s) => s.epBest + (s.epHigh ?? 0)));
+  const tSpan = tMax - tMin || 1;
+  const epSpan = epHi - epLo || 1;
+
+  const mid = (s: TresSlice) => (s.tStart + s.tStop) / 2;
+  const x = (t: number) => PAD.l + ((t - tMin) / tSpan) * (W - PAD.l - PAD.r);
+  const y = (ep: number) => PAD.t + (1 - (ep - epLo) / epSpan) * (H - PAD.t - PAD.b);
+
+  const constrained = slices.filter((s) => s.epConstrained !== false);
+  const linePts = constrained
+    .map((s) => `${x(mid(s)).toFixed(1)},${y(s.epBest).toFixed(1)}`)
+    .join(" ");
+
+  return (
+    <div>
+      <svg
+        viewBox={`0 0 ${W} ${H}`}
+        className="w-full h-auto"
+        role="img"
+        aria-label="Peak energy Ep versus time across the burst"
+      >
+        {/* guide line through constrained points only */}
+        {constrained.length > 1 && (
+          <polyline
+            points={linePts}
+            fill="none"
+            className="stroke-primary/50"
+            strokeWidth={1}
+          />
+        )}
+        {slices.map((s) => {
+          const cx = x(mid(s));
+          const unconstrained = s.epConstrained === false;
+          const cls = unconstrained
+            ? "stroke-amber-500 fill-transparent"
+            : "stroke-primary fill-primary";
+          return (
+            <g key={s.id}>
+              {/* asymmetric error bar */}
+              <line
+                x1={cx}
+                x2={cx}
+                y1={y(s.epBest + (s.epHigh ?? 0))}
+                y2={y(s.epBest - (s.epLow ?? 0))}
+                className={unconstrained ? "stroke-amber-500/60" : "stroke-primary/60"}
+                strokeWidth={1}
+              />
+              <circle cx={cx} cy={y(s.epBest)} r={2.5} className={cls} strokeWidth={1} />
+            </g>
+          );
+        })}
+      </svg>
+      <div className="flex justify-between text-[9px] text-muted-foreground font-mono -mt-1">
+        <span>{tMin.toFixed(2)}s</span>
+        <span>Ep {epLo.toFixed(0)}–{epHi.toFixed(0)} keV</span>
+        <span>{tMax.toFixed(2)}s</span>
+      </div>
+
+      {/* Per-slice table — the authoritative numbers behind the plot. */}
+      <div className="mt-3 overflow-x-auto">
+        <table className="w-full text-[10px] font-mono">
+          <thead>
+            <tr className="text-muted-foreground text-left">
+              <th className="font-normal pr-2 pb-1">#</th>
+              <th className="font-normal pr-2 pb-1">window (s)</th>
+              <th className="font-normal pr-2 pb-1">α</th>
+              <th className="font-normal pr-2 pb-1">Ep (keV)</th>
+              <th className="font-normal pb-1" />
+            </tr>
+          </thead>
+          <tbody>
+            {slices.map((s) => (
+              <tr key={s.id} className="border-t border-border/50">
+                <td className="pr-2 py-1 text-muted-foreground">{s.sliceIdx}</td>
+                <td className="pr-2 py-1 text-muted-foreground">
+                  {s.tStart.toFixed(2)}–{s.tStop.toFixed(2)}
+                </td>
+                <td className="pr-2 py-1">
+                  <Asym value={s.alpha} low={s.alphaLow} high={s.alphaHigh} digits={2} />
+                </td>
+                <td className="pr-2 py-1">
+                  <Asym value={s.epBest} low={s.epLow} high={s.epHigh} digits={1} />
+                </td>
+                <td className="py-1">
+                  {s.epConstrained === false && (
+                    <span className="text-amber-700 dark:text-amber-400/80">unconstrained</span>
+                  )}
+                  {s.flags.some((f) => f.severity === "critical") && (
+                    <span className="text-red-700 dark:text-red-400 ml-1">critical</span>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
 // ─── Panel ───────────────────────────────────────────────────────────────────
 
 interface Props {
@@ -207,6 +385,8 @@ export function SpectralFitPanel({ eventId, fluence, t90 }: Props) {
   const [failed, setFailed] = useState(false);
   const [validation, setValidation] = useState<ValidationResponse | null>(null);
   const [validationFailed, setValidationFailed] = useState(false);
+  const [tres, setTres] = useState<TresResponse | null>(null);
+  const [tresFailed, setTresFailed] = useState(false);
   const [reload, setReload] = useState(0);
 
   // Re-fit form. t1/t2 start EMPTY on purpose: the backend requires an explicit
@@ -218,6 +398,8 @@ export function SpectralFitPanel({ eventId, fluence, t90 }: Props) {
   const [t2, setT2] = useState("");
   const [model, setModel] = useState("cpl");
   const [detectorCfg, setDetectorCfg] = useState("nai_only");
+  const [mode, setMode] = useState<"tintegrated" | "tresolved">("tintegrated");
+  const [nSlices, setNSlices] = useState("6");
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [queued, setQueued] = useState<CreatedJob | null>(null);
@@ -262,6 +444,26 @@ export function SpectralFitPanel({ eventId, fluence, t90 }: Props) {
     };
   }, [eventId, reload]);
 
+  useEffect(() => {
+    let cancelled = false;
+    setTres(null);
+    setTresFailed(false);
+    fetch(`/api/events/${eventId}/tres-slices`)
+      .then((r) => {
+        if (!r.ok) throw new Error(String(r.status));
+        return r.json();
+      })
+      .then((d: TresResponse) => {
+        if (!cancelled) setTres(d);
+      })
+      .catch(() => {
+        if (!cancelled) setTresFailed(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [eventId, reload]);
+
   async function submitRefit(e: React.FormEvent) {
     e.preventDefault();
     setSubmitting(true);
@@ -281,6 +483,11 @@ export function SpectralFitPanel({ eventId, fluence, t90 }: Props) {
           t2: t2.trim() === "" ? null : Number(t2),
           model,
           detectorCfg,
+          mode,
+          // Only for a tresolved request; the server rejects it otherwise.
+          ...(mode === "tresolved"
+            ? { nSlices: nSlices.trim() === "" ? null : Number(nSlices) }
+            : {}),
         }),
       });
       if (!res.ok) {
@@ -510,6 +717,40 @@ export function SpectralFitPanel({ eventId, fluence, t90 }: Props) {
           </p>
         )}
 
+        {/* ── Time-resolved evolution ────────────────────────────────────── */}
+        {tresFailed && (
+          <p className="text-xs text-amber-500/80">
+            The time-resolved fit could not be loaded, so whether one exists is
+            unknown.
+          </p>
+        )}
+
+        {tres && tres.slices.length > 0 && (
+          <div className="pt-4 border-t border-border">
+            <p className="text-[10px] text-muted-foreground uppercase tracking-wider mb-1">
+              Time-resolved Ep evolution
+            </p>
+            <p className="text-xs text-muted-foreground mb-2">
+              One fit per equal-width slice of the window — the spectral evolution
+              a single integrated fit cannot show. Points are Ep with 1σ offsets;
+              hollow amber points ran into a prior edge and are not measurements.
+            </p>
+            <TresEvolution tres={tres} />
+            <div className="flex flex-wrap gap-x-4 gap-y-1 mt-2 text-[10px] text-muted-foreground font-mono">
+              {tres.model && <span>model: {tres.model}</span>}
+              <span>
+                slices: {tres.nFitted}
+                {tres.nSlices && tres.nFitted !== tres.nSlices
+                  ? ` of ${tres.nSlices} requested`
+                  : ""}
+              </span>
+              {tres.pipelineVersion && (
+                <span>pipeline: {tres.pipelineVersion.slice(0, 8)}</span>
+              )}
+            </div>
+          </div>
+        )}
+
         {/* ── Validation ─────────────────────────────────────────────────── */}
         <div className="pt-4 border-t border-border">
           <p className="text-[10px] text-muted-foreground uppercase tracking-wider mb-2">
@@ -673,7 +914,42 @@ export function SpectralFitPanel({ eventId, fluence, t90 }: Props) {
                       ))}
                     </select>
                   </div>
+                  <div>
+                    <label className="text-[10px] text-muted-foreground" htmlFor="grb-fit-mode">
+                      Mode
+                    </label>
+                    <select
+                      id="grb-fit-mode"
+                      value={mode}
+                      onChange={(e) => setMode(e.target.value as "tintegrated" | "tresolved")}
+                      className="w-full h-8 rounded-md border border-input bg-background px-2 text-sm font-mono"
+                    >
+                      <option value="tintegrated">time-integrated</option>
+                      <option value="tresolved">time-resolved</option>
+                    </select>
+                  </div>
+                  {mode === "tresolved" && (
+                    <div>
+                      <label className="text-[10px] text-muted-foreground" htmlFor="grb-fit-nslices">
+                        Slices (≥ 2)
+                      </label>
+                      <Input
+                        id="grb-fit-nslices"
+                        value={nSlices}
+                        onChange={(e) => setNSlices(e.target.value)}
+                        placeholder="e.g. 6"
+                        className="h-8 text-sm font-mono"
+                      />
+                    </div>
+                  )}
                 </div>
+                {mode === "tresolved" && (
+                  <p className="text-[11px] text-muted-foreground">
+                    The window is split into this many equal-width slices, each
+                    fitted separately. A time-resolved run takes substantially
+                    longer than one integrated fit.
+                  </p>
+                )}
 
                 {submitError && (
                   // The server's own wording, verbatim — it already worked out
@@ -687,7 +963,11 @@ export function SpectralFitPanel({ eventId, fluence, t90 }: Props) {
                 {queued && (
                   <p className="text-xs text-emerald-700 dark:text-emerald-400">
                     Job {queued.id} queued ({queued.status}) — {queued.model} /{" "}
-                    {queued.detectorCfg}, window {queued.t1}–{queued.t2} s.
+                    {queued.detectorCfg}, {queued.mode}
+                    {queued.mode === "tresolved" && queued.nSlices
+                      ? ` (${queued.nSlices} slices)`
+                      : ""}
+                    , window {queued.t1}–{queued.t2} s.
                   </p>
                 )}
 

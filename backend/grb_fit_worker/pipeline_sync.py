@@ -1,4 +1,4 @@
-"""pipeline_sync.py — runtime sync of the fermi-gbm-analysis pipeline.
+"""pipeline_sync.py — runtime sync of the multi-GRB pipeline.
 
 THE PROBLEM
 ───────────
@@ -30,11 +30,18 @@ RELEASE STORE LAYOUT
         current -> releases/<full-sha>      swapped with os.replace(), never edited in place
         .activations.json                  ordered log of every sha this store has activated
         .baked_pins.json                   the dependency-pin snapshot the IMAGE was built with
+        .baked_sha                         the pipeline sha the IMAGE was built with
 
 On first run (no ``current`` symlink yet) the store is bootstrapped from the
-image's own baked-in checkout at ``/opt/fermi-gbm-analysis`` (see
+image's own baked-in checkout (``GRB_PIPELINE_BAKED_DIR``, see
 ``Dockerfile.grb-fit-worker``), so a worker that has never synced still has a
 well-formed release store pointing at the pipeline it shipped with.
+
+The store outlives the image, so it is bootstrapped again whenever the image's
+baked sha changes: rebuilding with a new ``GRB_PIPELINE_SHA`` activates that
+sha. Otherwise ``current`` would keep pointing at the older release and the
+rebuild would silently have no effect. Restarting the SAME image changes
+nothing, so a runtime sync or rollback survives restarts.
 
 THE ATOMIC SWAP
 ────────────────
@@ -72,9 +79,9 @@ PROVENANCE
 ``resolve_active_release()`` / ``activate_for_job()`` are the only sanctioned
 way the rest of the worker learns which pipeline is active — read fresh at
 JOB START, not at import time, so a sync that landed between two jobs takes
-effect on the very next claim without a process restart. Cached
-``pipeline.*`` submodules are evicted from ``sys.modules`` before each job so
-a changed release is actually re-imported rather than silently reusing
+effect on the very next claim without a process restart. Every cached module
+of the pipeline is evicted from ``sys.modules`` before each job so a changed
+release is actually re-imported rather than silently reusing
 whatever an earlier job happened to load first.
 """
 
@@ -99,6 +106,9 @@ LOG = logging.getLogger("grb-fit-worker.pipeline_sync")
 _SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 _PIN_RE = re.compile(r"^\s*([A-Za-z0-9_.\-]+)\s*==\s*([A-Za-z0-9_.\-+]+)\s*$")
 _PIN_MANIFEST_CANDIDATES = ("requirements.txt", "environment.yml", "pyproject.toml")
+
+# Top-level names a pipeline checkout provides (see _evict_pipeline_modules).
+_PIPELINE_TOP_LEVEL = frozenset({"pipeline", "Code", "grb_config", "grb_utils"})
 
 CONTRACT_SCRIPT_RELPATH = ("scripts", "check_integration.py")
 
@@ -126,7 +136,7 @@ def releases_dir() -> Path:
 def _baked_pipeline_dir() -> Path:
     # Overridable only so tests can point it at a fixture; never meant to
     # change in production, where the image always bakes it at this path.
-    return Path(os.environ.get("GRB_PIPELINE_BAKED_DIR", "/opt/fermi-gbm-analysis"))
+    return Path(os.environ.get("GRB_PIPELINE_BAKED_DIR", "/opt/multi-GRB"))
 
 
 def _repo_url() -> str | None:
@@ -182,6 +192,10 @@ def _activation_log_path(base: Path) -> Path:
 
 def _baked_pins_snapshot_path(base: Path) -> Path:
     return base / ".baked_pins.json"
+
+
+def _baked_sha_path(base: Path) -> Path:
+    return base / ".baked_sha"
 
 
 # ── Token redaction — never let a secret reach a log line or an exception ───
@@ -492,15 +506,21 @@ def _fetch_ref(repo_url: str, ref: str, token: str | None, work_dir: Path) -> tu
 
 
 def _bootstrap_if_needed(base: Path) -> None:
-    """Populate the release store from the image's baked checkout, once.
+    """Activate the image's baked checkout, once per image pipeline sha.
 
-    A no-op whenever ``current`` already exists — including on every call
-    after the first, so this is safe to call at the top of every sync,
-    rollback and job-start resolution.
+    Runs when the store is empty, and again when the image was rebuilt with a
+    different ``GRB_PIPELINE_SHA`` than the one this store last bootstrapped
+    from. A no-op otherwise, so it is safe to call at the top of every sync,
+    rollback and job-start resolution, and a restart of the same image leaves a
+    synced or rolled-back release active.
     """
     _releases_root(base).mkdir(parents=True, exist_ok=True)
     link = current_symlink(base)
-    if link.is_symlink() or link.exists():
+    env_sha = os.environ.get("GRB_PIPELINE_VERSION") or ""
+    marker = _baked_sha_path(base)
+    last_baked = marker.read_text(encoding="utf-8").strip() if marker.is_file() else None
+    image_changed = bool(_SHA_RE.match(env_sha)) and env_sha != last_baked
+    if (link.is_symlink() or link.exists()) and not image_changed:
         return
 
     baked_dir = _baked_pipeline_dir()
@@ -511,7 +531,7 @@ def _bootstrap_if_needed(base: Path) -> None:
             "does not exist — the image is missing its own pipeline checkout",
         )
 
-    baked_sha = os.environ.get("GRB_PIPELINE_VERSION") or ""
+    baked_sha = env_sha
     if not _SHA_RE.match(baked_sha):
         baked_sha = "baked-" + str(abs(hash(str(baked_dir))))[:12]
 
@@ -522,8 +542,13 @@ def _bootstrap_if_needed(base: Path) -> None:
         shutil.copytree(baked_dir, tmp_dest)
         os.rename(tmp_dest, dest)
 
-    _swap_current(base, baked_sha)
+    # The pins belong to the image, so a new image needs a new snapshot.
+    _baked_pins_snapshot_path(base).unlink(missing_ok=True)
     _load_or_init_baked_pins(base, dest)
+    if get_active_sha(base) != baked_sha:
+        _swap_current(base, baked_sha)
+    # Written last: a crash before this line just repeats the bootstrap.
+    marker.write_text(baked_sha, encoding="utf-8")
     LOG.info("bootstrapped pipeline release store from %s at %s", baked_dir, baked_sha)
 
 
@@ -576,11 +601,23 @@ def current_pipeline_sha(base: Path | None = None) -> str | None:
     return sha
 
 
+def _evict_pipeline_modules() -> None:
+    """Forget every module that came from a pipeline checkout.
+
+    ``pipeline.*`` alone is not enough: in multi-GRB that package only aliases
+    the real modules under ``Code.*``. Leaving those cached would run the OLD
+    release's code while the job is stamped with the new release's sha.
+    """
+    for name in list(sys.modules):
+        if name.split(".", 1)[0] in _PIPELINE_TOP_LEVEL:
+            del sys.modules[name]
+
+
 @contextmanager
 def activate_for_job(base: Path | None = None) -> Iterator[str | None]:
     """Put the active release first on ``sys.path`` for the duration of one job.
 
-    Evicts any cached ``pipeline.*`` modules first, so a release that changed
+    Evicts every cached pipeline module first (see ``_evict_pipeline_modules``), so a release that changed
     between jobs is actually re-imported rather than silently reusing
     whatever an earlier job already loaded into ``sys.modules``. Restores
     ``sys.path`` on exit regardless of how the job ended.
@@ -594,9 +631,7 @@ def activate_for_job(base: Path | None = None) -> Iterator[str | None]:
     inserted = release_str not in sys.path
     if inserted:
         sys.path.insert(0, release_str)
-    for name in list(sys.modules):
-        if name == "pipeline" or name.startswith("pipeline."):
-            del sys.modules[name]
+    _evict_pipeline_modules()
     try:
         yield sha
     finally:
