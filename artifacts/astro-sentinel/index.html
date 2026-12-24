@@ -4,6 +4,24 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1" />
     <title>Transient Event Detection</title>
+    <script>
+      // Apply the saved light/dark mode and colour palette (chosen in Settings,
+      // kept in localStorage by ThemeContext) before first paint, so pages that
+      // render before sign-in — the login page — open in the user's theme
+      // instead of flashing the default palette until React mounts. Mirrors
+      // initialIsDark()/initialPalette() in src/lib/ThemeContext.tsx.
+      (function () {
+        var root = document.documentElement;
+        try {
+          var mode = localStorage.getItem("astrosentinel_theme");
+          var dark = mode === "dark" ? true : mode === "light" ? false
+            : window.matchMedia("(prefers-color-scheme: dark)").matches;
+          root.classList.toggle("dark", dark);
+          var palette = localStorage.getItem("astrosentinel_palette");
+          if (palette && /^[a-z]+$/.test(palette)) root.setAttribute("data-theme", palette);
+        } catch (e) { /* storage blocked: React applies the defaults */ }
+      })();
+    </script>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>

@@ -1,4 +1,4 @@
-import { Switch, Route, Router as WouterRouter } from "wouter";
+import { Switch, Route, Router as WouterRouter, useLocation } from "wouter";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { GoogleOAuthProvider } from "@react-oauth/google";
 import { useEffect } from "react";
@@ -32,6 +32,10 @@ const queryClient = new QueryClient();
 function Router() {
   const { isConnected, listenerAlive, gaveUp, retryCount, latestNotification } = useAstroWebSocket();
   const { addNotification } = useNotifications();
+  // The sign-in page is a standalone screen: the app navbar (search, settings,
+  // stream status, user menu) means nothing before you are signed in.
+  const [location] = useLocation();
+  const showNavbar = location !== "/login";
 
   // Forward WS notifications into context
   useEffect(() => {
@@ -42,12 +46,14 @@ function Router() {
 
   return (
     <div className="h-screen flex flex-col overflow-hidden">
-      <Navbar
-        isConnected={isConnected}
-        listenerAlive={listenerAlive}
-        gaveUp={gaveUp}
-        retryCount={retryCount}
-      />
+      {showNavbar && (
+        <Navbar
+          isConnected={isConnected}
+          listenerAlive={listenerAlive}
+          gaveUp={gaveUp}
+          retryCount={retryCount}
+        />
+      )}
       <main className="flex-1 flex flex-col overflow-hidden">
         <Switch>
           <Route path="/">
