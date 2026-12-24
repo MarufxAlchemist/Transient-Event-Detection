@@ -78,4 +78,4 @@
 ## Environment Variables
 
 All secrets in root `.env` (gitignored). See `.env.example` for full list.
-Key vars: `POSTGRES_*`, `JWT_SECRET`, `GOOGLE_CLIENT_ID`, `GEMINI_API_KEY`, `ORCID_*`, `GCN_CLIENT_ID`, `GCN_CLIENT_SECRET`.
+Key vars: `POSTGRES_*`, `JWT_SECRET`, `GEMINI_API_KEY`, `ORCID_*`, `GCN_CLIENT_ID`, `GCN_CLIENT_SECRET`.

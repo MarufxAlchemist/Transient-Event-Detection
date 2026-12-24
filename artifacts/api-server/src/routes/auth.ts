@@ -5,101 +5,12 @@ import { eq, and } from "drizzle-orm";
 import { requireAuth, signToken, AuthPayload } from "../middlewares/auth.js";
 import type { Request } from "express";
 import crypto from "crypto";
-import { OAuth2Client } from "google-auth-library";
 import jwt from "jsonwebtoken";
-
-const googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
+import { createEmailProvider } from "../notifications/emailService.js";
+import { passwordResets, passwordResetEmail } from "../lib/passwordReset.js";
+import { logger } from "../lib/logger.js";
 
 const router = Router();
-
-// POST /auth/google
-router.post("/auth/google", async (req, res) => {
-  const { token } = req.body as { token?: string };
-  if (!token) {
-    res.status(400).json({ error: "Google token is required" });
-    return;
-  }
-
-  let payload;
-  try {
-    const ticket = await googleClient.verifyIdToken({
-      idToken: token,
-      audience: process.env.GOOGLE_CLIENT_ID,
-    });
-    payload = ticket.getPayload();
-  } catch (e) {
-    res.status(401).json({ error: "Invalid Google token" });
-    return;
-  }
-
-  if (!payload || !payload.email) {
-    res.status(400).json({ error: "Could not retrieve email from Google" });
-    return;
-  }
-
-  const email = payload.email.toLowerCase();
-  const name = payload.name || email.split("@")[0] || "Researcher";
-
-  let [user] = await db.select().from(usersTable).where(eq(usersTable.email, email)).limit(1);
-  let role = "researcher";
-
-  if (user) {
-    // User exists, get role
-    const [member] = await db.select().from(labMembers).where(eq(labMembers.userId, user.id)).limit(1);
-    role = member ? member.role : "researcher";
-  } else {
-    // User does not exist, check registration rules
-    const allUsers = await db.select({ id: usersTable.id }).from(usersTable).limit(1);
-    const isFirstUser = allUsers.length === 0;
-    let invitation = null;
-
-    if (isFirstUser) {
-      role = "admin";
-    } else {
-      const [pendingInvite] = await db.select().from(labInvitations)
-        .where(and(eq(labInvitations.email, email), eq(labInvitations.status, "pending")))
-        .limit(1);
-      
-      if (!pendingInvite || new Date() > pendingInvite.expiresAt) {
-        res.status(403).json({ error: "Registration requires an invitation" });
-        return;
-      }
-      invitation = pendingInvite;
-      role = pendingInvite.role;
-    }
-
-    const randomPassword = crypto.randomBytes(32).toString("hex");
-    const passwordHash = await bcrypt.hash(randomPassword, 12);
-
-    [user] = await db
-      .insert(usersTable)
-      .values({ email, passwordHash, name })
-      .returning();
-
-    if (!user) {
-      res.status(500).json({ error: "Failed to create user" });
-      return;
-    }
-
-    if (isFirstUser) {
-      let [defaultLab] = await db.select().from(labs).limit(1);
-      if (!defaultLab) {
-        [defaultLab] = await db.insert(labs).values({ slug: "default", name: "Default Lab" }).returning();
-      }
-      if (defaultLab) {
-        await db.insert(labMembers).values({ labId: defaultLab.id, userId: user.id, role });
-      }
-    } else if (invitation) {
-      await db.insert(labMembers).values({ labId: invitation.labId, userId: user.id, role });
-      await db.update(labInvitations)
-        .set({ status: "accepted", acceptedAt: new Date() })
-        .where(eq(labInvitations.id, invitation.id));
-    }
-  }
-
-  const jwtToken = signToken({ userId: user.id, email: user.email, role });
-  res.json({ token: jwtToken, user: { id: user.id, email: user.email, name: user.name, role } });
-});
 
 // POST /auth/orcid
 router.post("/auth/orcid", async (req, res) => {
@@ -349,6 +260,81 @@ router.post("/auth/login", async (req, res) => {
 
   const token = signToken({ userId: user.id, email: user.email, role: role });
   res.json({ token, user: { id: user.id, email: user.email, name: user.name, role: role } });
+});
+
+// ── Forgot password ─────────────────────────────────────────────────────────
+// Email → 6-digit code → new password. Limits and expiry: lib/passwordReset.ts.
+
+// POST /auth/forgot-password
+router.post("/auth/forgot-password", async (req, res) => {
+  const raw = req.body?.email;
+  const email = typeof raw === "string" ? raw.trim().toLowerCase() : "";
+  if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    res.status(400).json({ error: "Enter a valid email address" });
+    return;
+  }
+
+  // Checked before the account lookup, so it says nothing about the address.
+  const provider = createEmailProvider();
+  if (provider.name === "none") {
+    res.status(503).json({ error: "This server cannot send email yet. Ask your administrator to reset your password." });
+    return;
+  }
+
+  const [user] = await db.select().from(usersTable).where(eq(usersTable.email, email)).limit(1);
+  const account = user && !user.isSystem ? user : null;
+
+  const result = passwordResets.request(email, account?.id ?? null);
+  if (!result.ok) {
+    res.status(429).json({ error: "Please wait before requesting another code", retryAfterSec: result.retryAfterSec });
+    return;
+  }
+
+  // Not awaited: waiting on the mail server only for real accounts would reveal
+  // which addresses are registered. Failures are logged for the operator.
+  if (account) {
+    provider.send(passwordResetEmail(account, result.code))
+      .then(r => {
+        if (r.success) logger.info({ userId: account.id, provider: provider.name }, "[auth] Password reset code sent");
+        else logger.error({ userId: account.id, provider: provider.name, error: r.error }, "[auth] Password reset code was NOT delivered");
+      })
+      .catch(err => logger.error({ err, userId: account.id }, "[auth] Password reset email threw"));
+  }
+
+  res.json({ ok: true });
+});
+
+// POST /auth/verify-reset-code
+router.post("/auth/verify-reset-code", (req, res) => {
+  const { email, code } = (req.body ?? {}) as { email?: unknown; code?: unknown };
+  const resetToken = typeof email === "string" && typeof code === "string"
+    ? passwordResets.verify(email.trim().toLowerCase(), code.trim())
+    : null;
+  if (!resetToken) {
+    res.status(400).json({ error: "That code is incorrect or has expired" });
+    return;
+  }
+  res.json({ resetToken });
+});
+
+// POST /auth/reset-password
+router.post("/auth/reset-password", async (req, res) => {
+  const { resetToken, password } = (req.body ?? {}) as { resetToken?: unknown; password?: unknown };
+  // Password first: a rejected password must not use up the token.
+  if (typeof password !== "string" || password.length < 8) {
+    res.status(400).json({ error: "Password must be at least 8 characters" });
+    return;
+  }
+  const userId = typeof resetToken === "string" ? passwordResets.consume(resetToken) : null;
+  if (!userId) {
+    res.status(400).json({ error: "This reset has expired. Request a new code." });
+    return;
+  }
+
+  const passwordHash = await bcrypt.hash(password, 12);
+  await db.update(usersTable).set({ passwordHash, updatedAt: new Date() }).where(eq(usersTable.id, userId));
+  logger.info({ userId }, "[auth] Password reset");
+  res.json({ ok: true });
 });
 
 // GET /auth/me

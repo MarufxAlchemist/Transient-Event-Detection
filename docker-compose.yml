@@ -34,7 +34,7 @@
 #
 #   Required in .env:
 #     POSTGRES_PASSWORD, POSTGRES_PASSWORD_URLENC
-#     JWT_SECRET, GOOGLE_CLIENT_ID
+#     JWT_SECRET
 #     GEMINI_API_KEY
 #     ORCID_CLIENT_ID, ORCID_CLIENT_SECRET
 #     GCN_CLIENT_ID, GCN_CLIENT_SECRET
@@ -165,7 +165,6 @@ services:
       PYTHON_BACKEND_URL:   "ws://python-backend:8001/api/ws"
 
       JWT_SECRET:           ${JWT_SECRET}
-      GOOGLE_CLIENT_ID:     ${GOOGLE_CLIENT_ID}
 
       GEMINI_API_KEY:       ${GEMINI_API_KEY}
       # Priority #8 — billed OpenAI extraction. Defaulted OFF/empty: a compose

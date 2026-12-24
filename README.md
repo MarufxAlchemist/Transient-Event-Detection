@@ -56,7 +56,6 @@ Edit `.env` and fill in all `CHANGE_ME` values:
 | `POSTGRES_PASSWORD` | Database password (choose any strong password) |
 | `POSTGRES_PASSWORD_URLENC` | Same password, URL-encoded (`@` → `%40`, `#` → `%23`) |
 | `JWT_SECRET` | Random 64-char hex string (`node -e "console.log(require('crypto').randomBytes(64).toString('hex'))"`) |
-| `GOOGLE_CLIENT_ID` | Google OAuth client ID |
 | `GEMINI_API_KEY` | Google Gemini API key |
 | `ORCID_CLIENT_ID` / `ORCID_CLIENT_SECRET` | ORCID OAuth credentials |
 | `GCN_CLIENT_ID` / `GCN_CLIENT_SECRET` | NASA GCN Kafka credentials |
