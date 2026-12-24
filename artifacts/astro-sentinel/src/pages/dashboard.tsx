@@ -8,13 +8,19 @@ import { useScienceMode } from "@/lib/ScienceModeContext";
 import { useAuth } from "@/lib/AuthContext";
 import { SciencePanel } from "@/components/SciencePanel";
 import { MissionControlBar } from "@/components/MissionControlBar";
+import { EventTypeIcon } from "@/components/EventTypeIcon";
 
+// Colours follow the physical signal: gamma-ray = violet (highest-energy EM),
+// X-ray = blue, radio = red (lowest-energy EM), neutrino = cyan (Cherenkov
+// glow), gravitational wave = amber/gold (no EM colour — the LIGO-chirp convention).
 function typeColor(type: string) {
   switch (type) {
-    case "GRB": return { bg: "bg-orange-500/15", border: "border-orange-600/60", text: "text-orange-800 dark:text-amber-400", dot: "bg-orange-600 dark:bg-amber-500" };
-    case "GW":  return { bg: "bg-green-500/15",  border: "border-green-600/60",  text: "text-green-800  dark:text-emerald-400", dot: "bg-green-700  dark:bg-emerald-500" };
-    case "FRB": return { bg: "bg-amber-400/15",  border: "border-amber-600/60",  text: "text-amber-900 dark:text-yellow-300",  dot: "bg-amber-600  dark:bg-yellow-400" };
-    default:    return { bg: "bg-blue-500/15",   border: "border-blue-600/50",   text: "text-blue-800   dark:text-blue-400",   dot: "bg-blue-600" };
+    case "GRB": return { bg: "bg-violet-500/15", border: "border-violet-600/60", text: "text-violet-800 dark:text-violet-300", dot: "bg-violet-600 dark:bg-violet-400", icon: "text-violet-600 dark:text-violet-400" };
+    case "GW":  return { bg: "bg-amber-500/15",  border: "border-amber-600/60",  text: "text-amber-800  dark:text-amber-300",  dot: "bg-amber-600  dark:bg-amber-400",  icon: "text-amber-600  dark:text-amber-400" };
+    case "FRB": return { bg: "bg-red-500/15",    border: "border-red-600/60",    text: "text-red-800    dark:text-red-300",    dot: "bg-red-600    dark:bg-red-400",    icon: "text-red-600    dark:text-red-400" };
+    case "NU":  return { bg: "bg-cyan-500/15",   border: "border-cyan-600/60",   text: "text-cyan-800   dark:text-cyan-300",   dot: "bg-cyan-600   dark:bg-cyan-400",   icon: "text-cyan-600   dark:text-cyan-400" };
+    case "EP":  return { bg: "bg-blue-500/15",   border: "border-blue-600/60",   text: "text-blue-800   dark:text-blue-300",   dot: "bg-blue-600   dark:bg-blue-400",   icon: "text-blue-600   dark:text-blue-400" };
+    default:    return { bg: "bg-slate-500/15",  border: "border-slate-500/50",  text: "text-slate-700  dark:text-slate-300",  dot: "bg-slate-500  dark:bg-slate-400",  icon: "text-slate-600  dark:text-slate-400" };
   }
 }
 
@@ -23,6 +29,8 @@ function typeLabel(type: string) {
     case "GRB": return "Gamma-ray burst";
     case "GW":  return "Gravitational wave";
     case "FRB": return "Fast radio burst";
+    case "NU":  return "Neutrino";
+    case "EP":  return "X-ray transient";
     default:    return type;
   }
 }
@@ -45,7 +53,10 @@ function SidebarItem({ event, selected, isNew, onClick, scienceMode }: { event: 
   return (
     <div onClick={onClick} className={`flex items-center gap-2.5 px-2.5 cursor-pointer transition-all border-l-2 ${scienceMode ? "py-2.5" : "py-2"} ${selected ? `bg-primary/10 border-l-primary` : `border-l-transparent hover:bg-accent/50`} ${isNew ? "animate-in fade-in slide-in-from-top-2 duration-400" : ""}`}>
       <div className={`w-9 h-9 rounded-md border ${c.border} ${c.bg} flex items-center justify-center shrink-0`}>
-        <div className={`w-3 h-3 rounded-full ${c.dot} shadow-[0_0_6px_currentColor]`} />
+        <EventTypeIcon
+          type={event.eventType}
+          className={`w-5 h-5 ${c.icon} drop-shadow-[0_0_4px_currentColor]`}
+        />
       </div>
       <div className="min-w-0 flex-1">
         <div className="font-mono text-xs font-bold text-foreground truncate">{event.eventId}</div>
@@ -103,7 +114,7 @@ function EventBrief({ event }: { event: AstroEvent }) {
   return (
     <div className="flex gap-3 p-2.5 border-b border-border bg-[hsl(var(--sidebar))] shrink-0">
       <div className={`w-11 h-11 rounded-lg border ${c.border} ${c.bg} flex items-center justify-center shrink-0`}>
-        <div className={`w-4 h-4 rounded-full ${c.dot}`} />
+        <EventTypeIcon type={event.eventType} className={`w-6 h-6 ${c.icon}`} />
       </div>
       <div className="shrink-0">
         <div className="font-mono text-sm font-bold text-foreground">{event.eventId}</div>
