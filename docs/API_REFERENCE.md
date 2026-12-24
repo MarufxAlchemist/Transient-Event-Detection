@@ -112,10 +112,25 @@ Email/password registration. First user → admin. Others require invitation.
 
 ---
 
-### `POST /api/auth/google`
-Google OAuth via ID token.  
-**Request:** `{ "token": "<Google ID token>" }`  
-**Response:** `{ "token": "<JWT>", "user": {...} }`
+### `POST /api/auth/forgot-password`
+Emails a 6-digit reset code (valid 10 minutes). Responds the same whether or not the address is registered.  
+**Request:** `{ "email": "..." }`  
+**Response:** `{ "ok": true }`  
+**Errors:** 400, 429 (`retryAfterSec`; one code per minute, five per hour), 503 (no email provider configured)
+
+---
+
+### `POST /api/auth/verify-reset-code`
+**Request:** `{ "email": "...", "code": "123456" }`  
+**Response:** `{ "resetToken": "..." }` (single use, valid 10 minutes)  
+**Errors:** 400 (wrong, expired, or used up after five wrong attempts)
+
+---
+
+### `POST /api/auth/reset-password`
+**Request:** `{ "resetToken": "...", "password": "..." }`  
+**Response:** `{ "ok": true }`  
+**Errors:** 400
 
 ---
 

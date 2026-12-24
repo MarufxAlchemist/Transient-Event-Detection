@@ -233,7 +233,6 @@ All variables come from the root `.env` file. Secrets are **never** baked into i
 | `POSTGRES_DB` | postgres, api-server | Database name |
 | `DATABASE_URL` | local dev only | Full connection string (not used by compose) |
 | `JWT_SECRET` | api-server | Signs/verifies JWTs |
-| `GOOGLE_CLIENT_ID` | api-server | Google OAuth2 client ID |
 | `GEMINI_API_KEY` | api-server | Gemini AI API key |
 | `GEMINI_MODEL` | api-server | Gemini model name (default: gemini-2.5-flash) |
 | `GEMINI_TIMEOUT_MS` | api-server | Gemini request timeout (default: 45000) |

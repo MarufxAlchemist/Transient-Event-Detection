@@ -65,13 +65,12 @@ Single entry point: `docker compose up --build`
 
 ### Provider Stack (App.tsx)
 ```
-GoogleOAuthProvider
-  └── QueryClientProvider
-        └── AuthProvider (JWT from localStorage)
-              └── ThemeProvider
-                    └── ScienceModeProvider
-                          └── NotificationsProvider
-                                └── Router (Wouter)
+QueryClientProvider
+  └── AuthProvider (JWT from localStorage)
+        └── ThemeProvider
+              └── ScienceModeProvider
+                    └── NotificationsProvider
+                          └── Router (Wouter)
 ```
 
 ### Routes
@@ -94,8 +93,8 @@ GoogleOAuthProvider
 ## Authentication Flow
 
 ```
-1. User submits credentials (email/pw, Google token, or ORCID code)
-2. POST /api/auth/{register|login|google|orcid}
+1. User submits credentials (email/pw or ORCID code)
+2. POST /api/auth/{register|login|orcid}
 3. Server validates → issues JWT (HS256, JWT_SECRET)
 4. Frontend stores JWT in localStorage via AuthContext
 5. All protected requests send: Authorization: Bearer <JWT>

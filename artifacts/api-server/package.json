@@ -23,7 +23,6 @@
     "cors": "^2",
     "drizzle-orm": "catalog:",
     "express": "^5",
-    "google-auth-library": "^10.7.0",
     "jsonwebtoken": "^9.0.3",
     "nodemailer": "^9.0.4",
     "pino": "^9",

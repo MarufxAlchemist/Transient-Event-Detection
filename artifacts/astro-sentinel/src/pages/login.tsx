@@ -1,17 +1,12 @@
 import { useState, useEffect } from "react";
 import { useLocation } from "wouter";
-import { Telescope, Lock, Mail, User, AlertCircle } from "lucide-react";
+import { Telescope, Lock, Mail, User, AlertCircle, CheckCircle2 } from "lucide-react";
 import { useAuth } from "@/lib/AuthContext";
-import { GoogleLogin } from "@react-oauth/google";
 import { useTheme } from "@/lib/ThemeContext";
 import { GrbSkyCanvas } from "@/components/GrbSkyCanvas";
+import { ForgotPassword } from "@/components/ForgotPassword";
 
-type Mode = "login" | "register";
-
-/** Google renders its button in an iframe at a fixed pixel width (max 400);
- *  match the card's inner width, shrinking on narrow phones. */
-const GOOGLE_BUTTON_WIDTH =
-  typeof window === "undefined" ? 330 : Math.max(200, Math.min(330, window.innerWidth - 90));
+type Mode = "login" | "register" | "forgot";
 
 interface ApiAuthResponse {
   token: string;
@@ -41,6 +36,7 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [name, setName] = useState("");
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [loading, setLoading] = useState(false);
   const { login } = useAuth();
   const [, navigate] = useLocation();
@@ -170,13 +166,26 @@ export default function LoginPage() {
               </div>
             </div>
 
+            {mode === "forgot" ? (
+              <ForgotPassword
+                initialEmail={email}
+                inputClass={inputClass}
+                onBack={() => setMode("login")}
+                onDone={resetEmail => {
+                  setEmail(resetEmail);
+                  setPassword("");
+                  setNotice("Password changed. Sign in with your new password.");
+                  setMode("login");
+                }}
+              />
+            ) : (<>
             {/* Tab switcher */}
             <div className="flex gap-1 p-1 rounded-lg border border-black/10 dark:border-white/10 bg-white/35 dark:bg-black/25 mb-5">
               {(["login", "register"] as Mode[]).map(m => (
                 <button
                   key={m}
                   type="button"
-                  onClick={() => { setMode(m); setError(""); }}
+                  onClick={() => { setMode(m); setError(""); setNotice(""); }}
                   className={`flex-1 py-1.5 rounded-md text-[11px] font-mono font-semibold uppercase tracking-wider transition-all ${mode === m
                     ? "bg-primary/15 text-primary shadow-sm"
                     : "text-muted-foreground hover:text-foreground"
@@ -226,6 +235,25 @@ export default function LoginPage() {
                 />
               </div>
 
+              {mode === "login" && (
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => { setMode("forgot"); setError(""); setNotice(""); }}
+                    className="text-xs text-muted-foreground hover:text-primary transition-colors"
+                  >
+                    Forgot password?
+                  </button>
+                </div>
+              )}
+
+              {notice && !error && (
+                <div role="status" className="flex items-center gap-2 px-3 py-2 rounded-md border border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 text-[11px]">
+                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                  <span>{notice}</span>
+                </div>
+              )}
+
               {error && (
                 <div className="flex items-center gap-2 px-3 py-2 rounded-md border border-red-500/30 bg-red-500/10 text-red-600 dark:text-red-400 text-[11px]">
                   <AlertCircle className="w-3.5 h-3.5 shrink-0" />
@@ -248,39 +276,7 @@ export default function LoginPage() {
               <div className="flex-1 h-px bg-black/10 dark:bg-white/10" />
             </div>
 
-            <div className="flex flex-col gap-3">
-              <div className="flex justify-center">
-                <GoogleLogin
-                  onSuccess={async (credentialResponse) => {
-                    setError("");
-                    setLoading(true);
-                    try {
-                      const res = await fetch("/api/auth/google", {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({ token: credentialResponse.credential }),
-                      });
-                      const data: ApiAuthResponse = await res.json();
-                      if (!res.ok) {
-                        setError(data.error ?? "Google authentication failed");
-                        return;
-                      }
-                      login(data.token, { userId: data.user.id, email: data.user.email, name: data.user.name, role: data.user.role });
-                      navigate("/");
-                    } catch {
-                      setError("Network error — check your connection");
-                    } finally {
-                      setLoading(false);
-                    }
-                  }}
-                  onError={() => setError("Google authentication failed")}
-                  theme={isDark ? "filled_black" : "outline"}
-                  shape="rectangular"
-                  width={GOOGLE_BUTTON_WIDTH}
-                  text={mode === "login" ? "signin_with" : "signup_with"}
-                />
-              </div>
-
+            <div>
               <button
                 type="button"
                 onClick={handleOrcidLogin}
@@ -298,6 +294,7 @@ export default function LoginPage() {
                 Subsequent accounts require team invitation.
               </p>
             )}
+            </>)}
           </div>
 
         </div>

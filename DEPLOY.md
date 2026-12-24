@@ -189,7 +189,6 @@ nano .env   # Fill in all CHANGE_ME values
 | `POSTGRES_PASSWORD` | Database password | `MySecurePass123!` |
 | `POSTGRES_PASSWORD_URLENC` | URL-encoded password | `MySecurePass123%21` (! → %21) |
 | `JWT_SECRET` | 64-char random string | `openssl rand -hex 64` |
-| `GOOGLE_CLIENT_ID` | Google OAuth client ID | `123456.apps.googleusercontent.com` |
 | `GEMINI_API_KEY` | Google AI API key | From Google Cloud Console |
 | `ORCID_CLIENT_ID` | ORCID OAuth ID | `APP-XXXXXXXXXXXXXXXX` |
 | `ORCID_CLIENT_SECRET` | ORCID OAuth secret | From ORCID developer tools |
