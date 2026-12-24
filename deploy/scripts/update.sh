@@ -62,6 +62,10 @@ echo "$LOG_PREFIX ↻ api-server restarted"
 docker compose -f "$COMPOSE_FILE" up -d --no-deps frontend
 echo "$LOG_PREFIX ↻ frontend restarted"
 
+# A fit in progress when this runs is lost and its job stays marked running.
+docker compose -f "$COMPOSE_FILE" up -d --no-deps grb-fit-worker
+echo "$LOG_PREFIX ↻ grb-fit-worker restarted"
+
 docker compose -f "$COMPOSE_FILE" up -d --no-deps nginx
 echo "$LOG_PREFIX ↻ nginx restarted"
 

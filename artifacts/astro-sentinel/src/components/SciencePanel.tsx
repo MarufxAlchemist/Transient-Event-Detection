@@ -10,6 +10,7 @@ import { DerivedParameters } from "./DerivedParameters";
 import { SpectralComparison } from "./SpectralComparison";
 import { EventTimeline } from "./EventTimeline";
 import { PriorityBadge } from "./PriorityBadge";
+import { fitStateLabel, useFitStatus } from "./GrbFitStatus";
 import { ScientificSummary } from "./ScientificSummary";
 
 interface Props {
@@ -37,6 +38,20 @@ const TABS: { id: Tab; label: string; icon: React.ReactNode; eventTypes?: string
   { id: "spectral", label: "Spectral Fit", icon: <BarChart2 className="w-3 h-3" />, eventTypes: ["GRB"] },
   { id: "followup", label: "Follow-up", icon: <FileSearch className="w-3 h-3" /> },
 ];
+
+/** The real state of this GRB's spectral fit, with the reason as a tooltip. */
+function FitStatusRow({ eventId }: { eventId: string }) {
+  const status = useFitStatus(eventId);
+  return (
+    <div
+      className="flex items-center gap-2 rounded border border-border bg-card px-3 py-2 text-[9px] font-mono text-muted-foreground"
+      title={status.data?.message}
+    >
+      <span>Spectral fit</span>
+      <span className="text-foreground">{fitStateLabel(status)}</span>
+    </div>
+  );
+}
 
 export function SciencePanel({ event }: Props) {
   const [activeTab, setActiveTab] = useState<Tab>("basic");
@@ -115,10 +130,7 @@ export function SciencePanel({ event }: Props) {
               </div>
             </div>
 
-            <div className="flex items-center gap-2 rounded border border-border bg-card px-3 py-2 text-[9px] font-mono text-muted-foreground">
-              <span>Pipeline</span>
-              <span className="text-foreground">PENDING</span>
-            </div>
+            {event.eventType === "GRB" && <FitStatusRow eventId={String(event.id)} />}
           </div>
         )}
 

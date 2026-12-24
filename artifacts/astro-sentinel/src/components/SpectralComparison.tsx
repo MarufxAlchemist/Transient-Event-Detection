@@ -19,7 +19,7 @@ import type { AstroEvent } from "@workspace/api-client-react";
  * Fast Radio Burst's page displayed a Band-function comparison — a
  * GRB-specific concept applied to an object it cannot describe.
  *
- * Real fitted spectra live in SpectralFitPanel on the event detail page, from
+ * Real fitted spectra are shown by SpectralFit and SpectralFitPanel, from
  * core.grb_spectral_fits. Nothing is wired in here on purpose: the pipeline
  * currently fits ONE model per job, so it has no model comparison to show, and
  * inventing one from a single fit would recreate the bug this removes.

@@ -507,6 +507,11 @@ def _voevent_grb(raw: dict, event_type: str, topic: str = "") -> dict:
 
     ra = _measured(doc.get("ra"))
     dec = _measured(doc.get("dec"))
+    # The first GBM notice goes out before there is a position. Exactly (0, 0) is
+    # that gap, not a place on the sky; stored as a position it would be mapped,
+    # correlated and fitted as one.
+    if ra == 0.0 and dec == 0.0:
+        ra = dec = None
     det_time = doc.get("iso_time") or _now_iso()
     if det_time and not det_time.endswith("Z") and "+" not in det_time:
         det_time = det_time + "Z"

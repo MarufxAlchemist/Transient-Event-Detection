@@ -24,7 +24,7 @@ import traceback
 import psycopg2
 
 from . import db, pipeline_sync
-from .pipeline_runner import FitInputError, run_fit
+from .pipeline_runner import FitInputError, run_fit, run_tres_fit
 from .validation import validate_fit
 
 LOG = logging.getLogger("grb-fit-worker")
@@ -47,6 +47,78 @@ def _request_shutdown(signum, _frame):
     LOG.info("signal %s received — finishing current job, then exiting", signum)
 
 
+def _process_tint(conn, job: dict, event: dict) -> None:
+    """Run and store one time-integrated fit."""
+    started = time.monotonic()
+    fit = run_fit(job=job, event=event, data_base=DATA_BASE)
+    elapsed = time.monotonic() - started
+
+    # Validation runs here, inside the same transaction as the fit, so a
+    # stored fit is never briefly visible as "unevaluated" when it has in
+    # fact been checked. A failure to validate must not lose the fit, so
+    # the engine is defensive rather than allowed to abort the write.
+    try:
+        literature = db.load_literature(conn, job.get("grb_name") or event["event_id"])
+        flags, checks_run = validate_fit(fit, literature)
+    except Exception as exc:  # noqa: BLE001
+        LOG.error("job %s: validation raised, storing fit unevaluated: %s", job["id"], exc)
+        flags, checks_run = [], None
+
+    fit_id = db.record_success(conn, job, fit, flags=flags, checks_run=checks_run)
+    LOG.info(
+        "job %s succeeded in %.1fs -> fit %s | dets=%s alpha=%.4g Ep=%.4g keV "
+        "ep_constrained=%s key=%s | checks=%s flags=%s",
+        job["id"], elapsed, fit_id, fit["fit_dets"], fit["alpha"],
+        fit["ep_best"], fit["ep_constrained"], fit["hdf5_key"],
+        len(checks_run) if checks_run is not None else "none",
+        [f"{f['severity']}:{f['check_name']}" for f in flags],
+    )
+
+
+def _process_tres(conn, job: dict, event: dict) -> None:
+    """Run and store one time-resolved fit — N slices, validated per slice.
+
+    The literature comparison is deliberately NOT run against a slice: published
+    values are time-integrated, so `validate_fit` is called with `literature=None`
+    and its literature check simply does not fire. The other checks (Ep
+    constrained, Band closure, Ep range, synchrotron regime) apply to each slice
+    exactly as they do to an integrated fit.
+    """
+    started = time.monotonic()
+    run = run_tres_fit(job=job, event=event, data_base=DATA_BASE)
+    elapsed = time.monotonic() - started
+
+    for s in run["slices"]:
+        try:
+            flags, checks_run = validate_fit(s, None)
+        except Exception as exc:  # noqa: BLE001
+            LOG.error(
+                "job %s slice %s: validation raised, storing slice unevaluated: %s",
+                job["id"], s.get("slice_idx"), exc,
+            )
+            flags, checks_run = [], None
+        # Shape the flags for inline jsonb storage (camelCase keys, matching the
+        # API/frontend), rather than the snake_case validate_fit returns.
+        s["flags"] = [
+            {
+                "checkName": f["check_name"],
+                "severity": f["severity"],
+                "message": f["message"],
+                "referenceUrl": f.get("reference_url"),
+            }
+            for f in flags
+        ]
+        s["checks_run"] = checks_run
+
+    n = db.record_tres_success(conn, job, run["slices"])
+    LOG.info(
+        "job %s succeeded in %.1fs -> %s tres slice(s) | dets=%s window=%s–%ss "
+        "n_requested=%s key=%s",
+        job["id"], elapsed, n, run["fit_dets"], run["t1"], run["t2"],
+        run["n_slices_requested"], run["slices"][0]["hdf5_key"] if run["slices"] else "none",
+    )
+
+
 def process_one(conn) -> bool:
     """Claim and process a single job. True if one was found."""
     job = db.claim_job(conn, pipeline_sync.current_pipeline_sha())
@@ -67,30 +139,10 @@ def process_one(conn) -> bool:
                 "job was enqueued."
             )
 
-        started = time.monotonic()
-        fit = run_fit(job=job, event=event, data_base=DATA_BASE)
-        elapsed = time.monotonic() - started
-
-        # Validation runs here, inside the same transaction as the fit, so a
-        # stored fit is never briefly visible as "unevaluated" when it has in
-        # fact been checked. A failure to validate must not lose the fit, so
-        # the engine is defensive rather than allowed to abort the write.
-        try:
-            literature = db.load_literature(conn, job.get("grb_name") or event["event_id"])
-            flags, checks_run = validate_fit(fit, literature)
-        except Exception as exc:  # noqa: BLE001
-            LOG.error("job %s: validation raised, storing fit unevaluated: %s", job["id"], exc)
-            flags, checks_run = [], None
-
-        fit_id = db.record_success(conn, job, fit, flags=flags, checks_run=checks_run)
-        LOG.info(
-            "job %s succeeded in %.1fs -> fit %s | dets=%s alpha=%.4g Ep=%.4g keV "
-            "ep_constrained=%s key=%s | checks=%s flags=%s",
-            job["id"], elapsed, fit_id, fit["fit_dets"], fit["alpha"],
-            fit["ep_best"], fit["ep_constrained"], fit["hdf5_key"],
-            len(checks_run) if checks_run is not None else "none",
-            [f"{f['severity']}:{f['check_name']}" for f in flags],
-        )
+        if job["mode"] == "tresolved":
+            _process_tres(conn, job, event)
+        else:
+            _process_tint(conn, job, event)
     except FitInputError as exc:
         # Expected, actionable, and not a bug: bad or missing inputs.
         LOG.warning("job %s failed: %s", job["id"], exc)
@@ -154,13 +206,21 @@ def main() -> int:
     signal.signal(signal.SIGTERM, _request_shutdown)
     signal.signal(signal.SIGINT, _request_shutdown)
 
+    active_sha = pipeline_sync.current_pipeline_sha()
     LOG.info(
         "starting | poll=%ss DATA_BASE=%s pipeline=%s",
-        POLL_INTERVAL, DATA_BASE, pipeline_sync.current_pipeline_sha() or "unset",
+        POLL_INTERVAL, DATA_BASE, active_sha or "unset",
     )
 
     conn = db.connect()
     try:
+        if active_sha:
+            try:
+                db.record_active_pipeline(conn, active_sha)
+            except psycopg2.Error as exc:
+                # Only the dashboard label depends on this; never block fits on it.
+                conn.rollback()
+                LOG.warning("could not record the active pipeline release: %s", exc)
         while not _shutdown:
             try:
                 worked = process_one(conn)

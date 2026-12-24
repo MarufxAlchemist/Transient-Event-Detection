@@ -12,7 +12,7 @@ import { useAuth } from "@/lib/AuthContext";
 /**
  * GrbPipelineSyncPanel
  * ─────────────────────
- * Lets a signed-in user ask the worker to sync a new `fermi-gbm-analysis`
+ * Lets a signed-in user ask the worker to sync a new `multi-GRB`
  * commit at runtime, or roll back to an earlier one, without an image
  * rebuild. The API only ever writes a request row; the worker (the only
  * process with git, the dependency stack and the data volume) is what

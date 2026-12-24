@@ -10,6 +10,165 @@ It records where the implementation departed from the original brief and why,
 the end-to-end evidence, and everything found but deliberately left unfixed, so
 none of it has to be re-derived.
 
+> **Superseded in part on 2026-12-12 — see § 0 below.** The pipeline was
+> repointed from `fermi-gbm-analysis` (mirror `@e36c171`) to its
+> successor **`multi-GRB`**. Everything in §§ 1–7 about the fit *contract*
+> (runner API, HDF5 keys, asymmetric offsets, validation thresholds) still
+> holds — the import contract is preserved by multi-GRB's `pipeline/` shim —
+> but the repo URL, the pinned SHA and the dependency pins have changed.
+
+---
+
+## 0. multi-GRB repoint (2026-12-12)
+
+### What changed
+
+| | before | after |
+|---|---|---|
+| Repo | `MarufxAlchemist/fermi-gbm-analysis-mirror` | `Kamil-Nadaf/multi-GRB` (needs a token, see below) |
+| Pinned SHA | `e36c1711…` | `1f2a478c…` on 2026-12-12, now `fb6adc55f50415eb2f5130623a4225180c9eb423` (2026-12-24) |
+| `bayspec` | `0.3.14` | `0.4.5` |
+| `arviz` | unpinned (1.x) | `arviz<1` (mandatory for bayspec 0.4.x) |
+| `healpy` | — | **added** (see below) |
+| `heapyx` | `0.2.1` | `0.2.1` (unchanged) |
+| Baked checkout | `/opt/fermi-gbm-analysis` | `/opt/multi-GRB` (+ `GRB_PIPELINE_BAKED_DIR`) |
+
+multi-GRB is the superset successor: the same heapy/bayspec/MultiNest
+time-integrated fit the worker already drives, plus time-resolved fits,
+LAT/Swift/Konus/EP products, GW+EM and host-galaxy search. The worker's import
+surface (`GRBContext`, `GRBPipelineRunner.load/.run`, `extract_params`,
+`resolve_fit_dets`, `pipeline.paths.*`, `pipeline.constants.DATA_BASE`,
+`grb_config`) is preserved by multi-GRB's root `pipeline/` compatibility shim
+and was confirmed by a static signature sweep and by the contract check (below).
+
+### Why `healpy` is the only added dependency
+
+The root shim eagerly imports every submodule, and `pipeline.subthreshold.localize`
+/ `.plot_skymap` do `import healpy` at module top level. So `from pipeline.runner
+import GRBPipelineRunner` — the worker's first pipeline import — needs healpy or
+it raises `ModuleNotFoundError` before any fit starts. A top-level-import sweep of
+the whole pipeline tree found healpy to be the ONLY external dependency the eager
+shim needs that the image did not already carry; gwpy/pycbc/astroquery/swifttools
+are imported lazily inside functions the worker never calls, so they stay out.
+
+### Re-pin to `fb6adc5` (2026-12-24)
+
+Twelve upstream commits after the first multi-GRB pin. What matters here:
+
+- **`beta` changed meaning.** Its value and errors are now the 16/50/84 posterior
+  quantiles, as `alpha` and `Ep` already were. The maximum-likelihood value is
+  kept as `beta_ml` in `raw_params`. Do not compare a stored `beta` across this
+  boundary without checking `pipeline_version`.
+- **An older fit can move on disk.** The model folder now always holds the current
+  fingerprint's fit, and an earlier fit with another fingerprint moves to
+  `versions/<fingerprint>/`. `fit_dir` on an older row can therefore stop pointing
+  at that row's fit. `fit_fingerprint` still identifies it.
+- **Fits stay serial.** Upstream can run one fit across MPI ranks, but only if
+  `mpiexec`, `mpi4py` and `libmultinest_mpi` are all present. This image has none.
+- **The build needs a GitHub token.** Anonymous access to multi-GRB returns 404
+  (checked 2026-12-24). Set `GRB_PIPELINE_GIT_TOKEN` in `.env` to a read-only
+  token before `docker compose build grb-fit-worker`; it is passed as a build
+  secret and is not stored in the image.
+- **No new dependency** for the modules the worker imports.
+
+Two worker faults that would have hidden an update were fixed at the same time,
+both in `pipeline_sync.py`:
+
+- The release store outlives the image, and its `current` link used to win over a
+  rebuilt image, so a re-pin had no effect on a server that already had a store.
+  A new baked SHA is now activated on first start. Restarting the same image
+  still keeps a synced or rolled-back release.
+- Between jobs only `pipeline.*` was dropped from memory. In multi-GRB that
+  package only aliases `Code.*`, so after a runtime sync the old code would have
+  kept running under the new SHA. All of the checkout's modules are dropped now.
+
+The worker also records the release it starts on in `core.grb_pipeline_syncs`, so
+the dashboard's "active" label is right without a runtime sync.
+
+### The contract checks
+
+multi-GRB has shipped its own `scripts/check_integration.py` and
+`docs/INTEGRATION_CONTRACT.md` since contract 1.0.0, so runtime sync works
+against upstream directly and no longer needs a fork. There are two checks:
+
+| | upstream `scripts/check_integration.py` | `docker/grb-pipeline-contract/check_integration.py` |
+|---|---|---|
+| How | static, imports nothing | imports the modules the worker uses |
+| Catches | renamed or changed functions | the same, plus a package the image lacks |
+| Runs | image build, and every runtime sync | image build |
+
+Either one failing fails the image build.
+
+### Cold-fit verification (2026-12-24)
+
+Image built with `--no-cache` at `fb6adc5`, then three jobs run through the real
+worker and queue on an empty data volume (`nlive=400`, NaI only). The pipeline
+source came from a local clone at that commit, not from GitHub with a token.
+
+| Burst, window | Model | Ours | Published |
+|---|---|---|---|
+| GRB 190829A, 0–4 s | CPL | α −1.40 (+0.11/−0.11), Ep 124 (+35/−20) keV | GCN 25575: −1.41 ± 0.08, 130 ± 20 keV |
+| GRB 150514A, 0–11.3 s | Band | α −1.54 (+0.08/−0.07), Ep 83 (+10/−8) keV, β −3.9 (+1.3/−1.4), `beta_ml` −2.52 | GCN 17819: −1.34 ± 0.07, 73 ± 6 keV, −2.51 ± 0.17 |
+| GRB 190829A, 0–4 s, 3 slices | CPL | Ep 231, 92, 67 keV | none stored |
+
+No validation flag was raised. α for GRB 150514A sits about 1.9σ from the
+published value, and no check compares α. β there is poorly constrained, so its
+median sits far below the maximum-likelihood value.
+
+The same three jobs at the default `nlive=1000`, also on empty volumes, gave the
+same answers:
+
+| Burst, window | Model | Result |
+|---|---|---|
+| GRB 190829A, 0–4 s | CPL | α −1.40 (+0.10/−0.10), Ep 124 (+36/−20) keV |
+| GRB 150514A, 0–11.3 s | Band | α −1.54 (+0.08/−0.07), Ep 82 (+11/−9) keV, β −3.8 (+1.2/−1.5), `beta_ml` −2.44 |
+| GRB 190829A, 0–4 s, 3 slices | CPL | Ep 244 (+353/−85), 94 (+44/−18), 68 (+75/−15) keV |
+
+A burst from the live feed, GRB819685368 (trigger 2026-12-23), was also fitted over
+its catalog T90 interval, −3.072 to 12.288 s: CPL, α 0.17 (+0.36/−0.31), Ep 153
+(+20/−15) keV, with the informational `alpha_synchrotron_regime` flag. There is no
+published fit to compare it with.
+
+For any later change to the image, repeat this: a `--no-cache` build, then a fit
+with `DATA_BASE/GRBs/GRB_<name>/{data,geometry}` deleted and the raw TTE kept.
+
+### Time-resolved spectral fits (built 2026-12-12, cold-fit verified 2026-12-24)
+
+multi-GRB's `spectra_tres`/`fit_tres` stages and `extract_params(mode='tresolved')`
+(one row **per slice**, carrying `t_start`/`t_stop` + the same `alpha`/`Ep`/`vFv`
+columns) are now wired end to end — the Ep/α **evolution** across the burst,
+versus the single integrated point. Verified
+by the cold fit above and by opening the panel in a browser on its results. The design
+deliberately avoids fabrication: a tres run has no single integrated spectrum, so
+it does NOT create a `grb_spectral_fits` row — each slice is its own record.
+
+Files, by layer:
+
+1. **Schema** — `0029_grb_tres_slices.sql` + `lib/db/src/schema/grbFits.ts`:
+   adds `mode`/`n_slices` to `grb_fit_jobs` (CHECK: tres ⇒ n_slices ≥ 2, tint ⇒
+   NULL) and a new `core.grb_tres_slices` table keyed to the **JOB** (not a
+   `grb_spectral_fits` parent — that table's param columns are NOT NULL and a
+   tres run has no integrated values to put there). Each slice carries the same
+   typed param columns + `raw_params`, plus inline `checks_run`/`flags` (the
+   fit-scoped `grb_validation_flags` can't reference a slice).
+2. **Worker** — `pipeline_runner.run_tres_fit()` runs
+   `stages='geometry,spectra_tres,fit_tres'` with `slice_mode='equal'`,
+   `n_equal=n_slices` — equal-width slicing is chosen because it needs no prior
+   light-curve extraction and is a *stated* scheme, not one inferred from the
+   data. `db.record_tres_success()` writes all slices + flips the job in one
+   transaction; `__main__._process_tres` validates each slice via the unchanged
+   `validate_fit` (literature=None — published values are integrated). `fit_tres`
+   is ~3× `fit_tint` per slice; single concurrency stays.
+3. **API** — `GET /events/:id/tres-slices` (unauth `:id` read) returns the latest
+   run's slices in order; `POST /events/:id/fit-jobs` gained `mode` + `nSlices`
+   with the same inline validation + mode-aware dedup.
+4. **Frontend** — `SpectralFitPanel.tsx` gained an Ep(t) evolution plot (SVG,
+   asymmetric error bars, unconstrained slices drawn hollow/amber) + a per-slice
+   table, and a mode/slice-count toggle in the request form. Theme-safe colours.
+
+Remaining ideas (not built): Bayesian-block slicing (`slice_mode='bb_snr'`, needs
+a prior LC extraction stage), and the broader multi-instrument/GW/host verticals.
+
 ---
 
 ## 1. What exists now
@@ -33,6 +192,8 @@ Routes:
 |---|---|---|
 | `GET` | `/events/:id/spectral-fits` | none |
 | `GET` | `/events/:id/validation` | none |
+| `GET` | `/events/:id/fit-status` | none |
+| `GET` | `/events/:id/gbm-catalog` | none |
 | `POST` | `/events/:id/fit-jobs` | required; `t1`/`t2` mandatory |
 
 Pipeline pinned at `e36c1711d939f6a3acc0cfc7ca954c3841ea2896`, with
@@ -174,7 +335,7 @@ commit before the fit), so contention is host CPU only.
 
 | # | Item | Status |
 |---|---|---|
-| 1 | **Fit job status is invisible.** `GET /events/:id/spectral-fits` returns completed fits only; pending, running, failed and never-queued render identically. Job 1 above failed after six minutes and the UI could say nothing. | Open |
+| 1 | **Fit job status is invisible.** `GET /events/:id/spectral-fits` returns completed fits only; pending, running, failed and never-queued render identically. Job 1 above failed after six minutes and the UI could say nothing. | **Fixed** 2026-12-24, see § 8 |
 | 2 | **Fits are not re-evaluated when checks are added.** `checks_run` is written once (`backend/grb_fit_worker/db.py`, `record_success`), so older fits keep a stale list that looks current. | Open |
 | 3 | **The upstream pipeline's T90 gate** was left untouched on instruction — it is vendored at a pinned SHA and belongs upstream. | Open, upstream |
 | 4 | **`DerivedParameters.tsx` mislabelled event types and split long/short on fluence.** | **Fixed** in `b6150e8` / `ac95066` |
@@ -340,3 +501,34 @@ release is actually re-imported.
   clone and the contract check.
 - Env vars and the `grb_pipeline_releases` volume are wired in
   `docker-compose.yml`; see `.env.example` for the full list.
+
+## 8. Fit status, light curves and T90 (2026-12-24)
+
+**Why a fit is missing.** `GET /events/:id/fit-status` returns one state and a
+message: `no_position`, `no_window`, `not_requested`, `queued`, `running`,
+`failed`, `stuck` (running for over two hours), `worker_not_running` or `fitted`.
+The rules are in `artifacts/api-server/src/lib/grbFitStatus.ts`. The dashboard's
+"Pipeline PENDING" label was fixed text, connected to nothing; it now shows this
+state.
+
+The worker has no heartbeat. `worker_not_running` is inferred from work left
+pending for over two minutes while nothing runs, so with an empty queue a stopped
+worker is not reported.
+
+**Placeholder positions.** Exactly RA 0, Dec 0 is refused by the API, the
+auto-enqueue gate and the worker. The Fermi/SVOM parser now stores it as unknown;
+rows saved earlier still hold (0, 0) and are treated as having no position.
+
+**T90.** Real-time notices carry none. HEASARC's `fermigbrst` table has it, with
+its start time, once the GBM team has measured the burst.
+`GET /events/:id/gbm-catalog` looks the burst up by trigger time (within 10 s). The
+event page shows the value beside the notice's own and offers it as the fit window.
+It is not written to `core.events` and does not queue fits by itself.
+
+The window is `[t90_start, t90_start + t90]`. T90 often starts before the trigger,
+so `[0, t90]` would be the wrong interval.
+
+**Light curves.** The prompt-emission panel was also fixed text. It now shows the
+GBM quicklook images HEASARC publishes for the trigger. The optical panel is a
+separate problem: Astro-COLIBRI has answered 401, "please provide a valid uid", to
+every request since at least 2026-12-24.

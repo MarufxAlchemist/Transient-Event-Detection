@@ -4,17 +4,16 @@
 #
 # BUILD CONTEXT: repo root  (unified context, same as all other Dockerfiles)
 #
-# HOW THE PIPELINE CODE GETS IN: pinned git clone of a mirror we control
-# ----------------------------------------------------------------------
-# fermi-gbm-analysis is cloned at build time at an EXACT commit SHA, from a
-# mirror under this project's control rather than from upstream. A pinned clone
+# HOW THE PIPELINE CODE GETS IN: pinned git clone of multi-GRB
+# ------------------------------------------------------------
+# The pipeline is cloned at build time at an EXACT commit SHA. A pinned clone
 # was chosen over the alternatives because:
 #
 #   * This repo already pins third-party code by version rather than vendoring
 #     it (astro-colibri-circular-parser==1.0.0 in backend/requirements.txt).
-#     fermi-gbm-analysis publishes no PyPI package, so a pinned SHA is the
-#     closest equivalent.
-#   * The upstream Dockerfile installs its OWN dependencies exactly this way
+#     multi-GRB publishes no PyPI package, so a pinned SHA is the closest
+#     equivalent.
+#   * multi-GRB's OWN Dockerfile installs its dependencies exactly this way
 #     (git clone of responsum / gbmgeometry / gbm_drm_gen), so this follows the
 #     pattern the pipeline itself established.
 #   * A submodule would add .gitmodules ceremony and --recursive clone
@@ -26,35 +25,40 @@
 # core.grb_spectral_fits, so any stored fit can be traced back to the exact
 # pipeline code that produced it.
 #
-# WHY A MIRROR: upstream (github.com/Kamil-Nadaf/fermi-gbm-analysis) stopped
-# being publicly reachable during this integration. On 2026-09-15 it returned
-# 404 anonymously and no longer appeared in the account's public repositories,
-# after this SHA had been cloned and verified. Cached builds kept working, which
-# hid the problem; a --no-cache build failed at this clone with "could not read
-# Username". The mitigation this comment always named was to mirror the repo,
-# not to unpin it, so that is what GRB_PIPELINE_REPO now points at.
+# WHY multi-GRB (2026-12-12): multi-GRB is the successor to
+# fermi-gbm-analysis — the same heapy/bayspec/MultiNest time-integrated fit the
+# worker already drives, plus time-resolved fits, LAT/Swift/Konus/EP products,
+# GW+EM and host-galaxy search. The predecessor had gone 404, which is why this
+# image previously cloned a mirror (MarufxAlchemist/fermi-gbm-analysis-mirror
+# @e36c171). multi-GRB now needs a token too; see the clone step. The worker's import
+# contract (GRBContext, GRBPipelineRunner.load/.run, extract_params,
+# resolve_fit_dets, pipeline.paths.*) is preserved by multi-GRB's root
+# `pipeline/` compatibility shim; it was verified statically and by the contract
+# check baked in below.
 #
-# The mirror (github.com/MarufxAlchemist/fermi-gbm-analysis-mirror) holds the
-# upstream history up to GRB_PIPELINE_SHA exactly as authored — no commits
-# added, none rewritten — so the SHA still names the same tree and every stored
-# fit stays traceable. The code is MIT-licensed (Copyright (c) 2026 Kamil Nadaf)
-# and the mirror carries that LICENSE unchanged. If upstream becomes public
-# again, GRB_PIPELINE_REPO can point back at it without changing the SHA.
+#   previous repo : https://github.com/MarufxAlchemist/fermi-gbm-analysis-mirror.git
+#   previous sha  : e36c1711d939f6a3acc0cfc7ca954c3841ea2896
+#   previous pins : bayspec==0.3.14, heapyx==0.2.1, arviz (unpinned → 1.x)
+# Roll back by restoring the three ARG/pip values above.
 #
-# Trade-off, stated plainly: the build still needs network access and the
-# mirror to exist. The difference is that the mirror is under this project's
-# control; upstream is not.
+# ACCEPTANCE GATE: a change to this image is proven ONLY by a --no-cache build
+# plus a COLD fit against the Fermi/HEASARC archive. A re-run over cached fit
+# products skips the extraction and post-fit steps where the real defects hide.
+# Last passed 2026-12-24 for multi-GRB@fb6adc5 with bayspec 0.4.5: cold
+# time-integrated (CPL, Band) and time-resolved fits, results in
+# docs/grb-spectral-fit-integration.md § 0.
 #
-# THE DEPENDENCY STACK BELOW IS MIRRORED FROM UPSTREAM'S OWN Dockerfile at that
-# SHA. It is duplicated rather than inherited because upstream publishes no
-# base image. Pinning the SHA bounds the drift: these layers are known to match
-# the commit named in GRB_PIPELINE_SHA.
+# THE DEPENDENCY STACK BELOW TRACKS multi-GRB'S OWN Dockerfile. It is duplicated
+# rather than inherited because multi-GRB publishes no base image. Pinning the
+# SHA bounds the pipeline's code drift; the pins below bound its dependency
+# drift (the SHA does NOT pin dependencies — see the bayspec note).
 ##############################################################################
 
 FROM python:3.12-slim
 
-ARG GRB_PIPELINE_REPO=https://github.com/MarufxAlchemist/fermi-gbm-analysis-mirror.git
-ARG GRB_PIPELINE_SHA=e36c1711d939f6a3acc0cfc7ca954c3841ea2896
+ARG GRB_PIPELINE_REPO=https://github.com/Kamil-Nadaf/multi-GRB.git
+# main as of 2026-12-24 (previous multi-GRB pin: 1f2a478cc61246b3f5fd6f32a85a041c32281238)
+ARG GRB_PIPELINE_SHA=fb6adc55f50415eb2f5130623a4225180c9eb423
 
 WORKDIR /opt
 
@@ -94,23 +98,21 @@ RUN --mount=type=cache,target=/root/.cache/pip \
 
 # PINNED, and this pin is load-bearing.
 #
-# Upstream's Dockerfile says `pip install bayspec` with no version. bayspec
-# 0.4.0 was published between the day the reference image was built and the day
-# this one was, and it calls `arviz.waic`, which does not exist in arviz 1.3.0 —
-# the arviz that pip resolves today. The result was a worker that downloaded
-# data, extracted three detectors' spectra and ran MultiNest to completion, then
-# died in bayspec's post-fit information-criterion step with
-# `AttributeError: module 'arviz' has no attribute 'waic'`.
+# multi-GRB's Dockerfile says `pip install bayspec` with no version and then
+# separately pins `arviz<1`, noting that bayspec 0.4.5 calls `arviz.waic` /
+# `arviz.loo`, which arviz 1.x removed. So multi-GRB's tested combination is
+# bayspec 0.4.x + arviz<1 (see the scientific-stack line below), and this image
+# follows it: 0.4.5 is the version multi-GRB names.
 #
-# The lesson worth keeping: pinning the PIPELINE at a git SHA (see
-# GRB_PIPELINE_SHA) makes the pipeline's own code reproducible and does nothing
-# whatsoever for its dependencies. An unpinned transitive stack means the image
-# you get depends on the day you build it, and a fit that worked yesterday can
-# fail today with nothing in this repository having changed.
-#
-# 0.3.14 is the version this integration was verified end to end against.
+# History worth keeping: the predecessor image ran bayspec==0.3.14 with arviz
+# UNPINNED (1.x) and worked, because 0.3.14 does not touch arviz.waic. The 0.4.x
+# line DOES, which is why the arviz<1 pin below is now mandatory and was not
+# before. The broader lesson is unchanged: pinning the PIPELINE at a git SHA
+# makes its code reproducible and does nothing for its dependencies — an
+# unpinned transitive stack means the image you get depends on the day you
+# build it. Pin both.
 RUN --mount=type=cache,target=/root/.cache/pip \
-    pip install bayspec==0.3.14
+    pip install bayspec==0.4.5
 
 # ── Scientific stack — UPSTREAM'S LIST, VERBATIM. DO NOT TRIM. ───────────────
 #
@@ -138,14 +140,27 @@ RUN --mount=type=cache,target=/root/.cache/pip \
 # guess at from package names — if this list needs to shrink, shrink it by
 # running a cold fit per removal, not by reading it.
 #
-# RESIDUAL RISK, stated rather than hidden: this line is still unpinned, exactly
-# like upstream's. bayspec above had to be pinned after an unpinned release
-# broke the fit overnight, and the same can happen here — arviz in particular,
-# since bayspec calls into it. If a future rebuild fails in a way this
-# repository cannot explain, diff `pip list` against a known-good image before
-# assuming the fault is local.
+# arviz<1 is now PINNED and mandatory: bayspec 0.4.5 (above) calls arviz.waic /
+# arviz.loo, which arviz 1.x removed — the exact crash multi-GRB's own Dockerfile
+# pins `arviz<1` to avoid. The predecessor image left arviz unpinned because
+# bayspec 0.3.14 never touched those functions; that is no longer safe.
+#
+# healpy is ADDED here, and it is required for *import*, not just at fit time:
+# multi-GRB's root `pipeline/` compatibility shim eagerly imports every
+# submodule, and `pipeline.subthreshold.localize` / `.plot_skymap` do
+# `import healpy` at module top level. Without it `from pipeline.runner import
+# GRBPipelineRunner` — the worker's very first pipeline import — raises
+# ModuleNotFoundError and no fit can start. (Proven by a top-level-import sweep
+# of the pipeline tree: healpy was the ONLY external dependency the eager shim
+# needs that this image did not already carry. gwpy/pycbc/astroquery/swifttools
+# are imported lazily inside functions the worker never calls, so they stay out.)
+#
+# RESIDUAL RISK, stated rather than hidden: the rest of this line is unpinned,
+# exactly like multi-GRB's. If a future rebuild fails in a way this repository
+# cannot explain, diff `pip list` against a known-good image before assuming the
+# fault is local.
 RUN --mount=type=cache,target=/root/.cache/pip \
-    pip install arviz pandas scipy matplotlib tables astropy cartopy bilby \
+    pip install "arviz<1" healpy pandas scipy matplotlib tables astropy cartopy bilby \
         ipython_genutils pytest dynesty corner h5py
 
 # ── MultiNest + PyMultiNest (bayspec's nested sampler) ──────────────────────
@@ -163,10 +178,30 @@ RUN --mount=type=cache,target=/root/.cache/pip \
     pip install pymultinest
 
 # ── The pipeline itself, pinned ──────────────────────────────────────────────
-RUN git clone ${GRB_PIPELINE_REPO} /opt/fermi-gbm-analysis && \
-    cd /opt/fermi-gbm-analysis && \
+# multi-GRB is not readable anonymously (checked 2026-12-24), so the clone needs a
+# GitHub token with read access: GRB_PIPELINE_GIT_TOKEN in .env, handed over by
+# docker-compose.yml as a build secret. It is mounted for this step only and never
+# reaches an image layer, the URL or the log. git asks for it only when the server
+# demands a login, so a public repo or mirror builds without one.
+RUN --mount=type=secret,id=grb_pipeline_git_token \
+    git -c credential.helper='!f() { echo username=x-access-token; echo "password=$(cat /run/secrets/grb_pipeline_git_token)"; }; f' \
+        clone ${GRB_PIPELINE_REPO} /opt/multi-GRB && \
+    cd /opt/multi-GRB && \
     git checkout --quiet ${GRB_PIPELINE_SHA} && \
     rm -rf .git
+
+# ── Integration contract checks — a broken contract fails the BUILD ──────────
+# Two complementary checks, both run here:
+#   1. multi-GRB's own scripts/check_integration.py (shipped upstream since
+#      contract 1.0.0). It is static — it parses the source and imports nothing —
+#      and it is the gate pipeline_sync.py runs on a fetched release. It is run
+#      here exactly as pipeline_sync runs it, and must not be overwritten.
+#   2. This repo's checker, which really IMPORTS the modules pipeline_runner.py
+#      uses. Only this one notices a dependency this image does not carry.
+COPY docker/grb-pipeline-contract/check_integration.py /opt/grb-pipeline-contract/check_integration.py
+RUN cd /opt/multi-GRB && python scripts/check_integration.py --json && \
+    LD_LIBRARY_PATH=/usr/local/lib MPLBACKEND=Agg \
+        python /opt/grb-pipeline-contract/check_integration.py --root /opt/multi-GRB
 
 # ── Worker dependencies and source ───────────────────────────────────────────
 COPY backend/grb_fit_worker/requirements.txt /tmp/worker-requirements.txt
@@ -179,7 +214,10 @@ COPY backend/grb_fit_worker ./grb_fit_worker
 # ── Runtime environment ──────────────────────────────────────────────────────
 # PYTHONPATH carries the pipeline: `import pipeline.*` and `grb_config` resolve
 # out of the pinned checkout, and /app makes `grb_fit_worker` importable.
-ENV PYTHONPATH=/app:/opt/fermi-gbm-analysis
+ENV PYTHONPATH=/app:/opt/multi-GRB
+# pipeline_sync.py bootstraps its release store from this baked checkout; its
+# default is the old /opt/fermi-gbm-analysis path, so point it at the new one.
+ENV GRB_PIPELINE_BAKED_DIR=/opt/multi-GRB
 ENV LD_LIBRARY_PATH=/usr/local/lib
 ENV MPLBACKEND=Agg
 # Single concurrency is the design; let BLAS honour it rather than fanning out

@@ -67,7 +67,8 @@ UPDATE core.grb_fit_jobs AS j
         LIMIT 1
        )
 RETURNING j.id, j.event_pk, j.event_id, j.grb_name, j.model,
-          j.detector_cfg, j.nlive, j.t1, j.t2, j.attempts, j.pipeline_sha
+          j.detector_cfg, j.nlive, j.t1, j.t2, j.mode, j.n_slices,
+          j.attempts, j.pipeline_sha
 """
 
 _EVENT_SQL = """
@@ -228,6 +229,77 @@ def record_success(
     return fit_id
 
 
+_INSERT_TRES_SLICE_SQL = """
+INSERT INTO core.grb_tres_slices (
+    job_id, event_pk, event_id, slice_idx, t_start, t_stop,
+    model, detector_cfg, fit_dets, include_bgo, nlive,
+    alpha, alpha_low, alpha_high,
+    beta, beta_low, beta_high,
+    ep_best, ep_low, ep_high,
+    amplitude,
+    vfv_best, vfv_low, vfv_high,
+    ep_constrained, log_ep_hits_prior_low, log_ep_hits_prior_high,
+    checks_run, flags,
+    hdf5_path, hdf5_key, fit_dir, fit_fingerprint, extraction_fingerprint,
+    pipeline_version, raw_params, fit_timestamp
+) VALUES (
+    %(job_id)s, %(event_pk)s, %(event_id)s, %(slice_idx)s, %(t_start)s, %(t_stop)s,
+    %(model)s, %(detector_cfg)s, %(fit_dets)s, %(include_bgo)s, %(nlive)s,
+    %(alpha)s, %(alpha_low)s, %(alpha_high)s,
+    %(beta)s, %(beta_low)s, %(beta_high)s,
+    %(ep_best)s, %(ep_low)s, %(ep_high)s,
+    %(amplitude)s,
+    %(vfv_best)s, %(vfv_low)s, %(vfv_high)s,
+    %(ep_constrained)s, %(log_ep_hits_prior_low)s, %(log_ep_hits_prior_high)s,
+    %(checks_run)s, %(flags)s,
+    %(hdf5_path)s, %(hdf5_key)s, %(fit_dir)s, %(fit_fingerprint)s,
+    %(extraction_fingerprint)s,
+    %(pipeline_version)s, %(raw_params)s, now()
+)
+"""
+
+
+def record_tres_success(conn, job: dict, slices: list[dict]) -> int:
+    """Write every time-resolved slice and mark the job succeeded. ONE transaction.
+
+    Same all-or-nothing guarantee as record_success: a partial set of slices
+    with a 'succeeded' job would misrepresent the run, and a 'succeeded' job
+    with no slices would claim a time series that was never stored. Either all
+    slices land and the job flips to succeeded, or nothing does.
+
+    Each slice dict already carries its validation outcome: `checks_run` (the
+    checks that ran) and `flags` (the findings), attached by the caller from the
+    same `validate_fit` the time-integrated path uses. Both are written inside
+    this transaction, so a slice is never briefly visible as unvalidated.
+    """
+    if not slices:
+        raise ValueError("record_tres_success called with no slices")
+
+    with conn.cursor() as cur:
+        for s in slices:
+            params = dict(s)
+            params.update(
+                job_id=job["id"],
+                event_pk=job["event_pk"],
+                event_id=job["event_id"],
+                raw_params=psycopg2.extras.Json(s["raw_params"]),
+                flags=psycopg2.extras.Json(s.get("flags") or []),
+                checks_run=s.get("checks_run"),
+            )
+            cur.execute(_INSERT_TRES_SLICE_SQL, params)
+
+        cur.execute(
+            """
+            UPDATE core.grb_fit_jobs
+               SET status = 'succeeded', finished_at = now(), error = NULL
+             WHERE id = %s
+            """,
+            (job["id"],),
+        )
+    conn.commit()
+    return len(slices)
+
+
 def record_failure(conn, job_id: int, message: str) -> None:
     """Mark the job failed with the reason. No automatic retry in v1.
 
@@ -282,6 +354,43 @@ def claim_pipeline_sync(conn) -> dict | None:
         row = cur.fetchone()
         conn.commit()
         return dict(row) if row else None
+
+
+def record_active_pipeline(conn, sha: str) -> bool:
+    """Record the release this worker started on. True if a row was written.
+
+    The dashboard reads the active release from core.grb_pipeline_syncs, and a
+    release that arrives by rebuilding the image has no request row. Written only
+    when the latest successful row names a different sha, so restarts add nothing.
+
+    Dated just before any request still waiting: the API orders by requested_at,
+    and a request that finishes after this must be the one that counts.
+    """
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            WITH latest AS (
+                SELECT to_sha FROM core.grb_pipeline_syncs
+                 WHERE status IN ('activated', 'rolled_back', 'up_to_date')
+                 ORDER BY requested_at DESC, id DESC
+                 LIMIT 1
+            )
+            INSERT INTO core.grb_pipeline_syncs
+                (action, requested_by, requested_at, status, from_sha, to_sha,
+                 message, finished_at)
+            SELECT 'sync', 'worker image',
+                   LEAST(now(), (SELECT min(requested_at) - interval '1 millisecond'
+                                   FROM core.grb_pipeline_syncs
+                                  WHERE status IN ('pending', 'running'))),
+                   'activated', (SELECT to_sha FROM latest), %(sha)s,
+                   'active when the worker started', now()
+             WHERE (SELECT to_sha FROM latest) IS DISTINCT FROM %(sha)s
+            """,
+            {"sha": sha},
+        )
+        written = cur.rowcount > 0
+    conn.commit()
+    return written
 
 
 def finish_pipeline_sync(
