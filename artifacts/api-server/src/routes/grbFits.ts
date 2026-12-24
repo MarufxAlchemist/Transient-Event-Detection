@@ -25,7 +25,7 @@
  */
 
 import { Router } from "express";
-import { and, asc, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import {
   db,
   eventsTable,
@@ -39,6 +39,10 @@ import {
 import { GetEventParams } from "@workspace/api-zod";
 
 import { requireAuth } from "../middlewares/auth.js";
+import { hasUsablePosition } from "../lib/grbFitGate.js";
+import { decideFitStatus, isWorkerStalled, summariseJobError } from "../lib/grbFitStatus.js";
+import { logger } from "../lib/logger.js";
+import { lookupGbmBurst } from "../services/gbm-catalog.js";
 
 const router = Router();
 
@@ -358,6 +362,137 @@ router.get("/events/:id/tres-slices", async (req, res) => {
   });
 });
 
+// ─── GET /events/:id/fit-status ──────────────────────────────────────────────
+//
+// Why this event has, or does not have, a fit. The rules are in
+// lib/grbFitStatus.ts; this only loads the rows they need.
+
+router.get("/events/:id/fit-status", async (req, res) => {
+  const id = parseEventId(req.params);
+  if (id === null) {
+    res.status(400).json({ error: "Invalid event ID — must be a positive integer" });
+    return;
+  }
+
+  const [event] = await db
+    .select({
+      eventType: eventsTable.eventType,
+      ra:        eventsTable.ra,
+      dec:       eventsTable.dec,
+      t90:       eventsTable.t90,
+    })
+    .from(eventsTable)
+    .where(eq(eventsTable.id, BigInt(id)))
+    .limit(1);
+
+  if (!event) {
+    res.status(404).json({ error: "Event not found" });
+    return;
+  }
+
+  const [[job], [fit], [slice], queueResult] = await Promise.all([
+    db
+      .select()
+      .from(grbFitJobs)
+      .where(eq(grbFitJobs.eventPk, BigInt(id)))
+      .orderBy(desc(grbFitJobs.requestedAt), desc(grbFitJobs.id))
+      .limit(1),
+    db
+      .select({ id: grbSpectralFits.id })
+      .from(grbSpectralFits)
+      .where(eq(grbSpectralFits.eventPk, BigInt(id)))
+      .limit(1),
+    db
+      .select({ id: grbTresSlices.id })
+      .from(grbTresSlices)
+      .where(eq(grbTresSlices.eventPk, BigInt(id)))
+      .limit(1),
+    // Syncs count too: the same worker drains both, so a sync nobody has taken
+    // is equally good evidence that no worker is running.
+    db.execute(sql`
+      SELECT (extract(epoch FROM min(requested_at) FILTER (WHERE status = 'pending')) * 1000)::float8 AS oldest_pending_ms,
+             (extract(epoch FROM max(coalesce(started_at, requested_at)) FILTER (WHERE status = 'running')) * 1000)::float8 AS running_since_ms,
+             (extract(epoch FROM max(greatest(started_at, finished_at))) * 1000)::float8 AS last_activity_ms
+        FROM (
+          SELECT status, requested_at, started_at, finished_at FROM core.grb_fit_jobs
+          UNION ALL
+          SELECT status, requested_at, NULL::timestamptz, finished_at FROM core.grb_pipeline_syncs
+        ) work
+    `),
+  ]);
+
+  const q = (queueResult.rows[0] ?? {}) as Record<string, number | null>;
+  const date = (ms: number | null | undefined) => (ms == null ? null : new Date(Number(ms)));
+  const queue = {
+    oldestPendingAt: date(q["oldest_pending_ms"]),
+    runningSince:    date(q["running_since_ms"]),
+    lastActivityAt:  date(q["last_activity_ms"]),
+  };
+  const now = new Date();
+
+  const status = decideFitStatus({
+    ...event,
+    hasFit: Boolean(fit || slice),
+    latestJob: job ? { ...job, id: String(job.id) } : null,
+    queue,
+    now,
+  });
+
+  res.json({
+    ...status,
+    hasPosition: hasUsablePosition(event.ra, event.dec),
+    workerStalled: isWorkerStalled(queue, now),
+    job: job
+      ? {
+          id:          String(job.id),
+          status:      job.status,
+          model:       job.model,
+          mode:        job.mode,
+          requestedAt: job.requestedAt.toISOString(),
+          startedAt:   job.startedAt?.toISOString() ?? null,
+          finishedAt:  job.finishedAt?.toISOString() ?? null,
+          error:       job.status === "failed" ? summariseJobError(job.error) : null,
+        }
+      : null,
+  });
+});
+
+// ─── GET /events/:id/gbm-catalog ─────────────────────────────────────────────
+//
+// The Fermi GBM catalog's own T90 and light curves for this burst. As in
+// colibri.ts, 502 means the catalog could not be asked, and { burst: null }
+// means it answered and has no such burst.
+
+router.get("/events/:id/gbm-catalog", async (req, res) => {
+  const id = parseEventId(req.params);
+  if (id === null) {
+    res.status(400).json({ error: "Invalid event ID — must be a positive integer" });
+    return;
+  }
+
+  const [event] = await db
+    .select({ eventType: eventsTable.eventType, detectionTime: eventsTable.detectionTime })
+    .from(eventsTable)
+    .where(eq(eventsTable.id, BigInt(id)))
+    .limit(1);
+
+  if (!event) {
+    res.status(404).json({ error: "Event not found" });
+    return;
+  }
+  if (event.eventType !== "GRB") {
+    res.json({ burst: null });
+    return;
+  }
+
+  try {
+    res.json({ burst: await lookupGbmBurst(new Date(event.detectionTime)) });
+  } catch (err) {
+    logger.warn({ err, id }, "[gbm-catalog] HEASARC lookup failed; reporting 502");
+    res.status(502).json({ error: "The Fermi GBM catalog could not be reached" });
+  }
+});
+
 // ─── POST /events/:id/fit-jobs ───────────────────────────────────────────────
 //
 // Manually enqueue a fit. The primary way jobs are created today, because the
@@ -474,11 +609,11 @@ router.post("/events/:id/fit-jobs", requireAuth, async (req, res) => {
   // The pipeline selects detectors by angle to the source and generates the
   // detector response at that position — without a sky position it cannot
   // start. run_fit() raises FitInputError on exactly this.
-  if (event.ra == null || event.dec == null) {
+  if (!hasUsablePosition(event.ra, event.dec)) {
     res.status(400).json({
       error:
-        "Event has no sky position (ra/dec); the fit cannot select detectors " +
-        "or generate a detector response without one",
+        "Event has no real sky position (missing, or the RA 0 / Dec 0 placeholder); " +
+        "the fit cannot select detectors or generate a detector response without one",
     });
     return;
   }

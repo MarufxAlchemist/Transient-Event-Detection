@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import type { AstroEvent } from "@workspace/api-client-react";
 import { ExternalLink } from "lucide-react";
+import { useGbmCatalog } from "./GrbFitStatus";
 
 interface Props { event: AstroEvent; }
 
@@ -17,16 +18,87 @@ interface ColibriAfterglow {
   observationCount: number;
 }
 
-const DETECTORS: Record<string, string[]> = {
-  GRB: ["NaI-0", "NaI-1", "NaI-2", "BGO-0", "BGO-1"],
-  GW: ["H1", "L1", "V1", "K1"],
-  FRB: ["Beam-0", "Beam-1", "Beam-2"],
-};
+/**
+ * The Fermi GBM team's own light curves for this trigger, served by HEASARC.
+ * With no matching trigger the panel says so; no curve is ever drawn here.
+ */
+function PromptLightcurve({ event }: Props) {
+  const isGrb = event.eventType === "GRB";
+  const catalog = useGbmCatalog(String(event.id), isGrb);
+  const [selected, setSelected] = useState("medres34");
+  const [missing, setMissing] = useState<string[]>([]);
+
+  const burst = catalog.data?.burst ?? null;
+  const curve = burst?.lightCurves.find((c) => c.id === selected) ?? null;
+
+  let reason: string | null = null;
+  if (!isGrb) {
+    reason = `No light curve source is connected for ${event.eventType} events.`;
+  } else if (catalog.failed) {
+    reason = "The Fermi GBM catalog could not be reached, so whether a light curve exists is unknown.";
+  } else if (catalog.data && !burst) {
+    reason =
+      "No Fermi GBM trigger matches this event's time. GBM may not have seen it, or it is not in the catalog yet.";
+  } else if (curve && missing.includes(curve.url)) {
+    reason = "HEASARC has no image for this energy band yet.";
+  }
+
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="text-[10px] font-mono text-muted-foreground uppercase tracking-wider">
+        Prompt emission · Fermi GBM
+      </div>
+
+      {burst && (
+        <div className="flex flex-wrap gap-1">
+          {burst.lightCurves.map((c) => (
+            <button
+              key={c.id}
+              type="button"
+              onClick={() => setSelected(c.id)}
+              className={`px-2 py-0.5 text-[10px] font-mono rounded border transition-all ${
+                selected === c.id
+                  ? "bg-primary/20 border-primary/60 text-primary"
+                  : "bg-card border-border text-muted-foreground hover:border-muted-foreground hover:text-foreground"
+              }`}
+            >
+              {c.label}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {isGrb && !catalog.data && !catalog.failed && (
+        <div className="h-40 w-full rounded bg-muted/30 animate-pulse" />
+      )}
+
+      {reason && <div className="text-[11px] text-muted-foreground">{reason}</div>}
+
+      {burst && curve && !reason && (
+        <div>
+          <img
+            key={curve.url}
+            src={curve.url}
+            alt={`Fermi GBM light curve of ${event.eventId}, ${curve.label}`}
+            className="w-full rounded bg-white object-contain"
+            onError={() => setMissing((m) => [...m, curve.url])}
+          />
+          <a
+            href={curve.url.slice(0, curve.url.lastIndexOf("/") + 1)}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="mt-1 inline-flex items-center gap-1 text-[10px] text-muted-foreground hover:text-primary transition-colors no-underline"
+          >
+            HEASARC · {burst.triggerName}
+            <ExternalLink className="w-3 h-3" />
+          </a>
+        </div>
+      )}
+    </div>
+  );
+}
 
 export function Lightcurves({ event }: Props) {
-  const detectors = DETECTORS[event.eventType] ?? DETECTORS.GRB;
-  const [selected, setSelected] = useState(detectors[0]);
-
   const [colibri, setColibri] = useState<ColibriAfterglow | null>(null);
   const [colibriLoading, setColibriLoading] = useState(true);
   const [colibriError, setColibriError] = useState(false);
@@ -74,7 +146,7 @@ export function Lightcurves({ event }: Props) {
 
         {!colibriLoading && colibriError && (
           <div className="text-[11px] text-muted-foreground">
-            Astro-COLIBRI context unavailable
+            Unknown: Astro-COLIBRI refused the request or did not answer.
           </div>
         )}
 
@@ -104,38 +176,7 @@ export function Lightcurves({ event }: Props) {
         )}
       </div>
 
-      {/* ── Prompt emission ─────────────────────────────────────────────── */}
-      <div className="flex flex-col gap-2">
-        <div>
-          <div className="text-[10px] font-mono text-muted-foreground uppercase tracking-wider mb-1.5">Detector</div>
-          <div className="flex flex-wrap gap-1">
-            {detectors.map(d => (
-              <button
-                key={d}
-                onClick={() => setSelected(d)}
-                className={`px-2 py-0.5 text-[10px] font-mono rounded border transition-all ${
-                  selected === d
-                    ? "bg-primary/20 border-primary/60 text-primary"
-                    : "bg-card border-border text-muted-foreground hover:border-muted-foreground hover:text-foreground"
-                }`}
-              >
-                {d}
-              </button>
-            ))}
-          </div>
-        </div>
-        <div className="flex flex-col rounded border border-border bg-card overflow-hidden">
-          <div className="px-2.5 py-1.5 border-b border-border flex items-center justify-between shrink-0">
-            <span className="text-[10px] font-mono text-foreground font-semibold">Lightcurve — {selected}</span>
-            <span className="text-[9px] font-mono text-muted-foreground">{event.eventId}</span>
-          </div>
-          <div className="p-2">
-            <div className="h-28 rounded border border-dashed border-border flex items-center justify-center text-[11px] text-muted-foreground">
-              Prompt-emission lightcurve not yet available
-            </div>
-          </div>
-        </div>
-      </div>
+      <PromptLightcurve key={event.id} event={event} />
     </div>
   );
 }

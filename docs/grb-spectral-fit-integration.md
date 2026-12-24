@@ -178,6 +178,8 @@ Routes:
 |---|---|---|
 | `GET` | `/events/:id/spectral-fits` | none |
 | `GET` | `/events/:id/validation` | none |
+| `GET` | `/events/:id/fit-status` | none |
+| `GET` | `/events/:id/gbm-catalog` | none |
 | `POST` | `/events/:id/fit-jobs` | required; `t1`/`t2` mandatory |
 
 Pipeline pinned at `e36c1711d939f6a3acc0cfc7ca954c3841ea2896`, with
@@ -319,7 +321,7 @@ commit before the fit), so contention is host CPU only.
 
 | # | Item | Status |
 |---|---|---|
-| 1 | **Fit job status is invisible.** `GET /events/:id/spectral-fits` returns completed fits only; pending, running, failed and never-queued render identically. Job 1 above failed after six minutes and the UI could say nothing. | Open |
+| 1 | **Fit job status is invisible.** `GET /events/:id/spectral-fits` returns completed fits only; pending, running, failed and never-queued render identically. Job 1 above failed after six minutes and the UI could say nothing. | **Fixed** 2026-12-24, see § 8 |
 | 2 | **Fits are not re-evaluated when checks are added.** `checks_run` is written once (`backend/grb_fit_worker/db.py`, `record_success`), so older fits keep a stale list that looks current. | Open |
 | 3 | **The upstream pipeline's T90 gate** was left untouched on instruction — it is vendored at a pinned SHA and belongs upstream. | Open, upstream |
 | 4 | **`DerivedParameters.tsx` mislabelled event types and split long/short on fluence.** | **Fixed** in `b6150e8` / `ac95066` |
@@ -485,3 +487,34 @@ release is actually re-imported.
   clone and the contract check.
 - Env vars and the `grb_pipeline_releases` volume are wired in
   `docker-compose.yml`; see `.env.example` for the full list.
+
+## 8. Fit status, light curves and T90 (2026-12-24)
+
+**Why a fit is missing.** `GET /events/:id/fit-status` returns one state and a
+message: `no_position`, `no_window`, `not_requested`, `queued`, `running`,
+`failed`, `stuck` (running for over two hours), `worker_not_running` or `fitted`.
+The rules are in `artifacts/api-server/src/lib/grbFitStatus.ts`. The dashboard's
+"Pipeline PENDING" label was fixed text, connected to nothing; it now shows this
+state.
+
+The worker has no heartbeat. `worker_not_running` is inferred from work left
+pending for over two minutes while nothing runs, so with an empty queue a stopped
+worker is not reported.
+
+**Placeholder positions.** Exactly RA 0, Dec 0 is refused by the API, the
+auto-enqueue gate and the worker. The Fermi/SVOM parser now stores it as unknown;
+rows saved earlier still hold (0, 0) and are treated as having no position.
+
+**T90.** Real-time notices carry none. HEASARC's `fermigbrst` table has it, with
+its start time, once the GBM team has measured the burst.
+`GET /events/:id/gbm-catalog` looks the burst up by trigger time (within 10 s). The
+event page shows the value beside the notice's own and offers it as the fit window.
+It is not written to `core.events` and does not queue fits by itself.
+
+The window is `[t90_start, t90_start + t90]`. T90 often starts before the trigger,
+so `[0, t90]` would be the wrong interval.
+
+**Light curves.** The prompt-emission panel was also fixed text. It now shows the
+GBM quicklook images HEASARC publishes for the trigger. The optical panel is a
+separate problem: Astro-COLIBRI has answered 401, "please provide a valid uid", to
+every request since at least 2026-12-24.

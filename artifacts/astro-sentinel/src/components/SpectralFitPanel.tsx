@@ -14,6 +14,12 @@ import { Input } from "@/components/ui/input";
 import { useAuth } from "@/lib/AuthContext";
 import { UNKNOWN_LABEL, formatExp, formatMeasured } from "@/lib/formatters";
 import { GrbPipelineSyncPanel } from "@/components/GrbPipelineSyncPanel";
+import {
+  FitStatusNotice,
+  catalogWindow,
+  useFitStatus,
+  useGbmCatalog,
+} from "@/components/GrbFitStatus";
 
 /**
  * SpectralFitPanel
@@ -388,6 +394,17 @@ export function SpectralFitPanel({ eventId, fluence, t90 }: Props) {
   const [tres, setTres] = useState<TresResponse | null>(null);
   const [tresFailed, setTresFailed] = useState(false);
   const [reload, setReload] = useState(0);
+  const status = useFitStatus(eventId, reload);
+  const fitState = status.data?.state;
+  const catalog = useGbmCatalog(eventId);
+  const gbm = catalog.data?.burst ?? null;
+  const gbmWindow = catalogWindow(gbm);
+  const [fitsVersion, setFitsVersion] = useState(0);
+
+  // A fit that finishes while the page is open: load it without a refresh.
+  useEffect(() => {
+    if (fitState === "fitted") setFitsVersion((n) => n + 1);
+  }, [fitState]);
 
   // Re-fit form. t1/t2 start EMPTY on purpose: the backend requires an explicit
   // window and there is no t90 to fall back on for most events, so pre-filling
@@ -422,7 +439,7 @@ export function SpectralFitPanel({ eventId, fluence, t90 }: Props) {
     return () => {
       cancelled = true;
     };
-  }, [eventId, reload]);
+  }, [eventId, reload, fitsVersion]);
 
   useEffect(() => {
     let cancelled = false;
@@ -442,7 +459,7 @@ export function SpectralFitPanel({ eventId, fluence, t90 }: Props) {
     return () => {
       cancelled = true;
     };
-  }, [eventId, reload]);
+  }, [eventId, reload, fitsVersion]);
 
   useEffect(() => {
     let cancelled = false;
@@ -462,7 +479,7 @@ export function SpectralFitPanel({ eventId, fluence, t90 }: Props) {
     return () => {
       cancelled = true;
     };
-  }, [eventId, reload]);
+  }, [eventId, reload, fitsVersion]);
 
   async function submitRefit(e: React.FormEvent) {
     e.preventDefault();
@@ -571,6 +588,16 @@ export function SpectralFitPanel({ eventId, fluence, t90 }: Props) {
                 <span className="text-xs text-muted-foreground">T90</span>
                 <span className="font-mono text-sm">{formatMeasured(t90, 2, " s")}</span>
               </div>
+              {gbm?.t90 != null && (
+                // Kept apart from the notice's T90: a later, separate measurement.
+                <div className="flex justify-between gap-2">
+                  <span className="text-xs text-muted-foreground">T90, GBM catalog</span>
+                  <span className="font-mono text-sm">
+                    {gbm.t90.toFixed(2)}
+                    {gbm.t90Error != null && ` ± ${gbm.t90Error.toFixed(2)}`} s
+                  </span>
+                </div>
+              )}
             </div>
           </div>
           <div>
@@ -604,20 +631,8 @@ export function SpectralFitPanel({ eventId, fluence, t90 }: Props) {
           </div>
         </div>
 
-        {/* ── No fit yet ─────────────────────────────────────────────────── */}
-        {!latest && (
-          <div className="text-xs text-muted-foreground space-y-1">
-            <p>No completed spectral fit for this event.</p>
-            {/* Honest about what this panel cannot currently tell apart. The
-                fits endpoint returns only COMPLETED fits, and job status is not
-                exposed anywhere the client can read, so a queued, running or
-                failed job is indistinguishable from no job at all. */}
-            <p className="text-muted-foreground/70">
-              A queued, running or failed fit would look the same here — job
-              status is not currently exposed by the API.
-            </p>
-          </div>
-        )}
+        {/* ── Why there is no fit, or what the latest job is doing ───────── */}
+        {fitState !== "fitted" && <FitStatusNotice status={status} />}
 
         {/* ── Fitted parameters ──────────────────────────────────────────── */}
         {latest && (
@@ -834,7 +849,7 @@ export function SpectralFitPanel({ eventId, fluence, t90 }: Props) {
         </div>
 
         {/* ── Re-fit ─────────────────────────────────────────────────────── */}
-        {token && (
+        {token && status.data?.hasPosition !== false && (
           <div className="pt-4 border-t border-border">
             {!showForm && (
               <Button
@@ -856,9 +871,23 @@ export function SpectralFitPanel({ eventId, fluence, t90 }: Props) {
                 {/* No default window. The server requires an explicit interval
                     and will not infer one, so neither does this form. */}
                 <p className="text-xs text-muted-foreground">
-                  The fit window is required and is not inferred — most events
-                  carry no T90 to derive it from. Seconds relative to trigger.
+                  The fit window is required. GCN notices carry no T90; the Fermi
+                  GBM catalog adds one later. Seconds relative to trigger.
                 </p>
+                {gbmWindow && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="text-xs"
+                    onClick={() => {
+                      setT1(String(gbmWindow.t1));
+                      setT2(String(gbmWindow.t2));
+                    }}
+                  >
+                    Use the GBM catalog T90 interval ({gbmWindow.t1} to {gbmWindow.t2} s)
+                  </Button>
+                )}
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="text-[10px] text-muted-foreground" htmlFor="grb-fit-t1">

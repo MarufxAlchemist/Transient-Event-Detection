@@ -67,6 +67,27 @@ def _opt_bool(row: dict, key: str) -> bool | None:
     return None if value is None else bool(value)
 
 
+def require_position_and_time(event: dict) -> None:
+    """Refuse an event whose position or trigger time is missing or a placeholder.
+
+    Exactly (0, 0) is what a notice carries before it has a position. A fit there
+    would pick detectors for the wrong part of the sky and still return plausible
+    numbers. The API refuses these too; this covers jobs queued any other way.
+    """
+    for field in ("ra", "dec", "utc"):
+        if event.get(field) is None:
+            raise FitInputError(
+                f"Event {event.get('event_id')!r} has no {field}; a fit needs a "
+                "sky position and a trigger time to select detectors and "
+                "generate a response."
+            )
+    if float(event["ra"]) == 0.0 and float(event["dec"]) == 0.0:
+        raise FitInputError(
+            f"Event {event.get('event_id')!r} is at RA 0, Dec 0, which is the "
+            "placeholder for a missing position; refusing to fit it."
+        )
+
+
 def build_context(
     *,
     name: str,
@@ -136,13 +157,7 @@ def run_fit(*, job: dict, event: dict, data_base: str | None = None) -> dict:
         from pipeline.paths import active_fit_dir, extraction_fingerprint, fit_fingerprint
         from pipeline.runner import GRBPipelineRunner
 
-        for field in ("ra", "dec", "utc"):
-            if event.get(field) is None:
-                raise FitInputError(
-                    f"Event {event.get('event_id')!r} has no {field}; a fit needs a "
-                    "sky position and a trigger time to select detectors and "
-                    "generate a response."
-                )
+        require_position_and_time(event)
 
         t1, t2 = resolve_window(job, event)
         model = job["model"]
@@ -313,13 +328,7 @@ def run_tres_fit(*, job: dict, event: dict, data_base: str | None = None) -> dic
         from pipeline.paths import active_fit_dir, extraction_fingerprint, fit_fingerprint
         from pipeline.runner import GRBPipelineRunner
 
-        for field in ("ra", "dec", "utc"):
-            if event.get(field) is None:
-                raise FitInputError(
-                    f"Event {event.get('event_id')!r} has no {field}; a fit needs a "
-                    "sky position and a trigger time to select detectors and "
-                    "generate a response."
-                )
+        require_position_and_time(event)
 
         t1, t2 = resolve_window(job, event)
         model = job["model"]

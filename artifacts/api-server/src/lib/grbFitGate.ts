@@ -55,10 +55,27 @@ export type EnqueueDecision =
   | { enqueue: false; reason: string };
 
 /**
+ * Whether ra/dec is a position a fit can use.
+ *
+ * Exactly (0, 0) is refused: notices with no position yet are sent with zeros,
+ * and a fit there would choose detectors for the wrong part of the sky and still
+ * return plausible numbers.
+ */
+export function hasUsablePosition(
+  ra: number | null | undefined,
+  dec: number | null | undefined,
+): boolean {
+  if (ra == null || dec == null) return false;
+  if (!Number.isFinite(ra) || !Number.isFinite(dec)) return false;
+  if (ra === 0 && dec === 0) return false;
+  return ra >= 0 && ra < 360 && dec >= -90 && dec <= 90;
+}
+
+/**
  * Every condition is a real precondition of the worker succeeding, not a
  * quality heuristic:
  *   - GRB, first notice, not a retraction — the brief's original scope.
- *   - RA/Dec — the pipeline selects detectors by angle to the source and
+ *   - A real RA/Dec, not a (0, 0) placeholder — the pipeline selects detectors by angle to the source and
  *     generates the detector response at that position. Without it, the
  *     worker's run_fit raises FitInputError.
  *   - t90 > 0 — the only honest fit window available. It becomes [0, t90].
@@ -73,7 +90,7 @@ export function decideGrbFitEnqueue(event: GrbFitCandidate): EnqueueDecision {
   if (event.revisionCount !== 0) {
     return { enqueue: false, reason: "not the first notice" };
   }
-  if (event.ra == null || event.dec == null) {
+  if (!hasUsablePosition(event.ra, event.dec)) {
     return {
       enqueue: false,
       reason: "no sky position — cannot select detectors or build a response",

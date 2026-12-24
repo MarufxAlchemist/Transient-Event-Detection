@@ -109,6 +109,15 @@ def test_error_radius_is_converted_degrees_to_arcmin():
     assert ev["errorRadius"] / 60.0 == pytest.approx(2.48, abs=0.01)
 
 
+def test_zero_zero_position_is_stored_as_unknown():
+    """A notice sent before there is a position carries zeros, not a place."""
+    xml = (GBM_XML.replace("231.4200", "0.0000").replace("-57.7500", "0.0000")
+           .replace("2.4800", "0.0000"))
+    ev = _norm(xml, "gcn.classic.voevent.FERMI_GBM_ALERT")
+    assert ev["ra"] is None and ev["dec"] is None
+    assert ev["errorRadius"] is None and ev["galLon"] is None
+
+
 def test_all_four_gbm_stages_collapse_onto_one_event():
     """TrigID is the stable key, so a refined position revises the burst
     instead of creating a second one."""

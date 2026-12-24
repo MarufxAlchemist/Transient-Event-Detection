@@ -47,6 +47,12 @@ describe("decideGrbFitEnqueue", () => {
     expect(decideGrbFitEnqueue({ ...base, dec: null }).enqueue).toBe(false);
   });
 
+  it("refuses the (0, 0) placeholder, but not a real position on one axis", () => {
+    expect(decideGrbFitEnqueue({ ...base, ra: 0, dec: 0 }).enqueue).toBe(false);
+    expect(decideGrbFitEnqueue({ ...base, ra: 0 }).enqueue).toBe(true);
+    expect(decideGrbFitEnqueue({ ...base, dec: 0 }).enqueue).toBe(true);
+  });
+
   // ── Original brief scope ─────────────────────────────────────────────────
   it("ignores non-GRB events", () => {
     for (const eventType of ["GW", "FRB", "NU", "EP", "OTHER"]) {
