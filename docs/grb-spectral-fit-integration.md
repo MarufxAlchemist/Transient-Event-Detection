@@ -115,6 +115,20 @@ No validation flag was raised. α for GRB 150514A sits about 1.9σ from the
 published value, and no check compares α. β there is poorly constrained, so its
 median sits far below the maximum-likelihood value.
 
+The same three jobs at the default `nlive=1000`, also on empty volumes, gave the
+same answers:
+
+| Burst, window | Model | Result |
+|---|---|---|
+| GRB 190829A, 0–4 s | CPL | α −1.40 (+0.10/−0.10), Ep 124 (+36/−20) keV |
+| GRB 150514A, 0–11.3 s | Band | α −1.54 (+0.08/−0.07), Ep 82 (+11/−9) keV, β −3.8 (+1.2/−1.5), `beta_ml` −2.44 |
+| GRB 190829A, 0–4 s, 3 slices | CPL | Ep 244 (+353/−85), 94 (+44/−18), 68 (+75/−15) keV |
+
+A burst from the live feed, GRB819685368 (trigger 2026-12-23), was also fitted over
+its catalog T90 interval, −3.072 to 12.288 s: CPL, α 0.17 (+0.36/−0.31), Ep 153
+(+20/−15) keV, with the informational `alpha_synchrotron_regime` flag. There is no
+published fit to compare it with.
+
 For any later change to the image, repeat this: a `--no-cache` build, then a fit
 with `DATA_BASE/GRBs/GRB_<name>/{data,geometry}` deleted and the raw TTE kept.
 
