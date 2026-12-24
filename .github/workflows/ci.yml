@@ -110,6 +110,8 @@ jobs:
             --no-cache --progress plain
         env:
           DOCKER_BUILDKIT: "1"
+          # grb-fit-worker clones the private multi-GRB repo (Dockerfile build secret).
+          GRB_PIPELINE_GIT_TOKEN: ${{ secrets.GRB_PIPELINE_GIT_TOKEN }}
 
       - name: Verify images were created
         run: |
@@ -142,6 +144,8 @@ jobs:
         run: DOCKER_BUILDKIT=1 docker compose -f docker-compose.yml build --no-cache --progress plain
         env:
           DOCKER_BUILDKIT: "1"
+          # grb-fit-worker clones the private multi-GRB repo (Dockerfile build secret).
+          GRB_PIPELINE_GIT_TOKEN: ${{ secrets.GRB_PIPELINE_GIT_TOKEN }}
 
       - name: Start database services
         run: |
