@@ -69,14 +69,14 @@ interface EventListResponse {
 
 const ITEMS_PER_PAGE = 24;
 
-/** Matches the badge colours EventCard/EventBadge already use per messenger. */
+/** Physical-signal colours, matching EventCard/EventBadge/dashboard per messenger. */
 const TYPE_BADGE: Record<string, string> = {
-  GRB: "bg-amber-500/15 text-amber-400 border-amber-500/30",
+  GRB: "bg-violet-500/15 text-violet-400 border-violet-500/30",
   EP: "bg-blue-500/15 text-blue-400 border-blue-500/30",
-  GW: "bg-emerald-500/15 text-emerald-400 border-emerald-500/30",
-  FRB: "bg-yellow-400/15 text-yellow-300 border-yellow-400/30",
-  NU: "bg-violet-500/15 text-violet-400 border-violet-500/30",
-  OTHER: "bg-zinc-500/15 text-zinc-400 border-zinc-500/30",
+  GW: "bg-amber-500/15 text-amber-400 border-amber-500/30",
+  FRB: "bg-red-500/15 text-red-400 border-red-500/30",
+  NU: "bg-cyan-500/15 text-cyan-400 border-cyan-500/30",
+  OTHER: "bg-slate-500/15 text-slate-400 border-slate-500/30",
 };
 
 function badgeClass(t: string): string {

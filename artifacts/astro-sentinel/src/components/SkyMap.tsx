@@ -37,20 +37,26 @@ function toSvg(ax: number, ay: number, W: number, H: number): [number, number] {
   return [px, py];
 }
 
+// Physical-signal colours: gamma-ray = violet, X-ray = blue, radio = red,
+// neutrino = cyan (Cherenkov), gravitational wave = amber/gold.
 function getEventColor(type: string, isDark: boolean): string {
   if (isDark) {
     switch (type) {
-      case 'GRB': return '#f59e0b';
-      case 'GW':  return '#34d399';
-      case 'FRB': return '#fbbf24';
-      default:    return '#60a5fa';
+      case 'GRB': return '#a78bfa'; // violet-400
+      case 'GW':  return '#fbbf24'; // amber-400
+      case 'FRB': return '#f87171'; // red-400
+      case 'EP':  return '#60a5fa'; // blue-400
+      case 'NU':  return '#22d3ee'; // cyan-400
+      default:    return '#94a3b8'; // slate-400
     }
   } else {
     switch (type) {
-      case 'GRB': return '#ea580c'; // vivid orange-600
-      case 'GW':  return '#16a34a'; // vivid green-600
-      case 'FRB': return '#ca8a04'; // vivid yellow-600
-      default:    return '#0284c7'; // sky-600
+      case 'GRB': return '#7c3aed'; // violet-600
+      case 'GW':  return '#d97706'; // amber-600
+      case 'FRB': return '#dc2626'; // red-600
+      case 'EP':  return '#2563eb'; // blue-600
+      case 'NU':  return '#0891b2'; // cyan-600
+      default:    return '#64748b'; // slate-500
     }
   }
 }
@@ -427,14 +433,14 @@ export function SkyMap({ events, selectedEvent, onSelectEvent }: SkyMapProps) {
     root.appendChild(legendPill);
     const legendItems = isDark
       ? [
-          { type: 'GRB', color: '#f59e0b', x: W * 0.25 },
-          { type: 'GW',  color: '#34d399', x: W * 0.45 },
-          { type: 'FRB', color: '#fbbf24', x: W * 0.65 },
+          { type: 'GRB', color: '#a78bfa', x: W * 0.25 },
+          { type: 'GW',  color: '#fbbf24', x: W * 0.45 },
+          { type: 'FRB', color: '#f87171', x: W * 0.65 },
         ]
       : [
-          { type: 'GRB', color: '#c2410c', x: W * 0.25 },
-          { type: 'GW',  color: '#166534', x: W * 0.45 },
-          { type: 'FRB', color: '#92400e', x: W * 0.65 },
+          { type: 'GRB', color: '#7c3aed', x: W * 0.25 },
+          { type: 'GW',  color: '#d97706', x: W * 0.45 },
+          { type: 'FRB', color: '#dc2626', x: W * 0.65 },
         ];
     legendItems.forEach(({ type, color, x }) => {
       const lg = document.createElementNS(ns, 'g');

@@ -58,43 +58,45 @@ interface TypeStyle {
 }
 
 const TYPE_STYLE: Record<string, TypeStyle> = {
+  // Colours track the physical signal — gamma-ray = violet, X-ray = blue,
+  // radio = red, neutrino = cyan (Cherenkov), gravitational wave = amber/gold.
   GRB: {
-    bar: "bg-orange-600 dark:bg-amber-400",
-    dot: "bg-orange-600 dark:bg-amber-400",
-    text: "text-orange-800 dark:text-amber-300",
+    bar: "bg-violet-600 dark:bg-violet-400",
+    dot: "bg-violet-600 dark:bg-violet-400",
+    text: "text-violet-800 dark:text-violet-300",
     label: "Gamma-ray bursts",
   },
   EP: {
-    bar: "bg-rose-600 dark:bg-rose-400",
-    dot: "bg-rose-600 dark:bg-rose-400",
-    text: "text-rose-800 dark:text-rose-300",
+    bar: "bg-blue-600 dark:bg-blue-400",
+    dot: "bg-blue-600 dark:bg-blue-400",
+    text: "text-blue-800 dark:text-blue-300",
     label:
       "Einstein Probe X-ray transients. Browsed under Gamma-ray Bursts in the Event Archive, " +
       "because the same mission is labelled GRB when a notice arrives live and EP when it came " +
       "from the circular archive import.",
   },
   GW: {
-    bar: "bg-green-700 dark:bg-emerald-400",
-    dot: "bg-green-700 dark:bg-emerald-400",
-    text: "text-green-800 dark:text-emerald-300",
+    bar: "bg-amber-600 dark:bg-amber-400",
+    dot: "bg-amber-600 dark:bg-amber-400",
+    text: "text-amber-800 dark:text-amber-300",
     label: "Gravitational waves",
   },
   FRB: {
-    bar: "bg-amber-600 dark:bg-yellow-300",
-    dot: "bg-amber-600 dark:bg-yellow-300",
-    text: "text-amber-900 dark:text-yellow-200",
+    bar: "bg-red-600 dark:bg-red-400",
+    dot: "bg-red-600 dark:bg-red-400",
+    text: "text-red-800 dark:text-red-300",
     label: "Fast radio bursts",
   },
   NU: {
-    bar: "bg-violet-600 dark:bg-violet-400",
-    dot: "bg-violet-600 dark:bg-violet-400",
-    text: "text-violet-800 dark:text-violet-300",
+    bar: "bg-cyan-600 dark:bg-cyan-400",
+    dot: "bg-cyan-600 dark:bg-cyan-400",
+    text: "text-cyan-800 dark:text-cyan-300",
     label: "Neutrino candidates",
   },
   OTHER: {
-    bar: "bg-sky-600 dark:bg-sky-400",
-    dot: "bg-sky-600 dark:bg-sky-400",
-    text: "text-sky-800 dark:text-sky-300",
+    bar: "bg-slate-500 dark:bg-slate-400",
+    dot: "bg-slate-500 dark:bg-slate-400",
+    text: "text-slate-700 dark:text-slate-300",
     label:
       "Unclassified transients. The identifier matched no known messenger convention on ingest, " +
       "which is a statement about the identifier and not about the quality of the event.",
